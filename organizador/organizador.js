@@ -2,11 +2,21 @@ import { owner, states, storageKey, pending, cover, repoName, listPublic, readBa
 
 import { chatgptUrl, linkStatus, pair, disconnect, scheduleCatalog } from './conexion.js'
 import {
-  loadOrchestratorState,
-  saveOrchestratorState,
-  fetchCloudOverview,
-  computeProjectProgress,
+  DEFAULT_TIMEZONE,
+  apiRequest,
+  applyCloudOverview,
   buildDailyRecommendation,
+  computeProjectProgress,
+  fetchCloudOverview,
+  getEventBounds,
+  hasActiveOwnerSession,
+  loadOrchestratorState,
+  loadPendingOps,
+  localDateString,
+  localInputToIso,
+  loginOwnerSession,
+  logoutOwnerSession,
+  savePendingOps,
 } from './orchestrator-store.js'
 import {
   renderDashboardView,
@@ -751,68 +761,85 @@ async function start() {
   render()
   updateStatus()
   scheduleCatalog()
-  fetchCloudOverview().then(cloud => {
-    if (!cloud) return
-    if (Array.isArray(cloud.ai_providers) && cloud.ai_providers.length) {
-      orchState.providers = cloud.ai_providers.map(p => ({
-        slug: p.slug,
-        name: p.name,
-        model: p.model,
-        status: p.connection_status,
-        enabled: p.enabled,
-        calls_today: p.calls_today,
-        daily_limit: p.daily_call_limit,
-        latency_ms: p.avg_latency_ms,
-        last_error: p.last_error || '',
-        privacy: p.allowed_privacy_levels || ['public', 'personal'],
-        mcp: p.supports_mcp,
-        memory: p.supports_persistent_memory,
-      }))
-    }
-    if (Array.isArray(cloud.ai_agents) && cloud.ai_agents.length) {
-      orchState.agents = cloud.ai_agents.map(a => {
-        const prov = cloud.ai_providers?.find(p => p.id === a.provider_id)
-        return {
-          slot: a.slot_number,
-          code: a.code,
-          name: a.name,
-          role: a.responsibility,
-          provider: prov?.slug || 'gemini',
-          enabled: a.enabled,
-          sync_status: 'available_for_query',
-          requests: 0,
-          pending_events: 0,
-          last_context: null,
-        }
-      })
-    }
-    if (Array.isArray(cloud.notifications) && cloud.notifications.length) {
-      orchState.notifications = cloud.notifications.map(n => ({
-        id: n.id,
-        category: n.category,
-        priority: n.priority,
-        title: n.title,
-        body: n.body,
-        read: Boolean(n.read_at),
-        created_at: n.created_at,
-      }))
-    }
-    saveOrchestratorState(orchState)
-    render()
-  })
+  if (hasActiveOwnerSession()) {
+    refreshCloud()
+  }
 }
 start()
 
-// ===== ZAFIRO ORCHESTRATOR INTERACTIONS =====
-function saveOrch() {
-  saveOrchestratorState(orchState)
+// ===== ZAFIRO ORCHESTRATOR CLOUD-SYNCED INTERACTIONS =====
+function queuePendingOp(path, method, body, summary, errorMsg) {
+  const ops = loadPendingOps()
+  ops.push({ id: 'op-' + Date.now(), path, method, body, summary, error: errorMsg, created_at: new Date().toISOString() })
+  savePendingOps(ops)
+  orchState.pending_ops = ops
   render()
 }
 
-document.addEventListener('click', event => {
+async function refreshCloud(showToast = false) {
+  const res = await fetchCloudOverview()
+  if (!res.ok) {
+    if (res.reason === 'SESSION_EXPIRED') {
+      orchState = loadOrchestratorState()
+      render()
+      announce(res.error || 'Tu sesión expiró.')
+    } else if (showToast && res.error) {
+      announce(res.error)
+    }
+    return false
+  }
+  orchState = applyCloudOverview(res.data, loadPendingOps())
+  render()
+  if (showToast) announce('Estado actualizado desde Supabase.')
+  return true
+}
+
+async function mutateCloud(path, { method = 'POST', body, summary, successMsg }) {
+  try {
+    const data = await apiRequest(path, { method, body })
+    await refreshCloud()
+    if (successMsg) announce(successMsg)
+    return { ok: true, data }
+  } catch (err) {
+    if (err.isOffline) {
+      queuePendingOp(path, method, body, summary, err.message)
+      announce('Sin conexión: la operación quedó pendiente en este navegador.')
+    } else if (err.code === 'SESSION_EXPIRED' || err.code === 'UNAUTHENTICATED') {
+      orchState = loadOrchestratorState()
+      render()
+      announce(err.message)
+    } else {
+      announce(err.message || 'El servidor rechazó la operación.')
+    }
+    return { ok: false, error: err.message }
+  }
+}
+
+async function retryPendingOps() {
+  const ops = loadPendingOps()
+  if (!ops.length) return
+  const remaining = []
+  let okCount = 0
+  for (const op of ops) {
+    try {
+      await apiRequest(op.path, { method: op.method, body: op.body })
+      okCount += 1
+    } catch (err) {
+      remaining.push({ ...op, error: err.message })
+    }
+  }
+  savePendingOps(remaining)
+  orchState.pending_ops = remaining
+  await refreshCloud()
+  announce(`Reintento completado: ${okCount} confirmada(s), ${remaining.length} pendiente(s).`)
+}
+
+document.addEventListener('click', async event => {
   const el = event.target.closest('[data-orch]')
   if (!el) return
   const act = el.dataset.orch
+  const tz = orchState.profile.timezone || DEFAULT_TIMEZONE
+  const todayLocal = localDateString(new Date(), tz)
   switch (act) {
     case 'go':
       switchSection(el.dataset.target)
@@ -821,226 +848,304 @@ document.addEventListener('click', event => {
       agendaMode = el.dataset.mode || 'daily'
       render()
       break
-    case 'plan-auto': {
-      const today = new Date().toISOString().slice(0, 10)
-      const rec = buildDailyRecommendation(projects, orchState)
-      if (!rec.openTasks.length) {
-        announce('No hay tareas abiertas para programar.')
-        break
-      }
-      const nextTask = rec.openTasks[0]
-      orchState.calendar_events.push({
-        id: 'ev-' + Date.now(),
-        title: `Bloque IA: ${nextTask.text.slice(0, 60)}`,
-        project: nextTask.project,
-        start: `${today}T15:00`,
-        end: `${today}T16:00`,
-        source: 'ia-planificadora',
-        status: orchState.profile.autonomy_mode === 'autonomo' ? 'confirmed' : 'proposed',
+    case 'owner-login':
+      compact('Iniciar sesión de propietario', `<p>Introduce tu credencial de propietario configurada en Supabase Secrets (<code>ZAFIRO_OWNER_SECRET</code>). Se emitirá una sesión temporal de 12&nbsp;h guardada únicamente en esta pestaña.</p>
+        <form id="orch-login-form" class="settings-form">
+          <label>Credencial de propietario<input name="secret" type="password" autocomplete="current-password" required placeholder="••••••••"></label>
+          <button class="btn primary" type="submit">${icon('lock')}Iniciar sesión</button>
+        </form>`)
+      break
+    case 'owner-logout':
+      await logoutOwnerSession()
+      orchState = loadOrchestratorState()
+      render()
+      announce('Sesión de propietario cerrada y revocada.')
+      break
+    case 'refresh-cloud':
+      await refreshCloud(true)
+      break
+    case 'retry-pending':
+      await retryPendingOps()
+      break
+    case 'sync-google': {
+      el.disabled = true
+      const res = await mutateCloud('/calendar/sync-google', {
+        method: 'POST',
+        summary: 'Sincronizar Google Calendar',
+        successMsg: 'Google Calendar sincronizado en el servidor.',
       })
-      saveOrch()
-      announce('Propuesta de bloque generada por IA Planificadora.')
+      el.disabled = false
+      if (!res.ok) announce(res.error || 'Google Calendar pendiente de OAuth en Supabase Secrets.')
+      break
+    }
+    case 'plan-auto': {
+      el.disabled = true
+      await mutateCloud('/calendar/plan', {
+        method: 'POST',
+        body: { date: todayLocal },
+        summary: `Plan diario ${todayLocal}`,
+        successMsg: `Propuesta de planificación diaria generada para ${todayLocal} (${tz}).`,
+      })
+      el.disabled = false
       break
     }
     case 'new-event':
       compact('Nuevo bloque en agenda', `<form id="orch-event-form" class="settings-form">
-        <label>Título<input name="title" required placeholder="Ej. Revisar avances Zafiro"></label>
-        <label>Proyecto<input name="project" value="General"></label>
+        <label>Título<input name="title" required placeholder="Ej. Sesión de desarrollo"></label>
+        <label>Descripción<input name="description" placeholder="Opcional"></label>
         <div class="split">
-          <label>Inicio<input name="start" type="datetime-local" required value="${new Date().toISOString().slice(0, 10)}T16:00"></label>
-          <label>Fin<input name="end" type="datetime-local" required value="${new Date().toISOString().slice(0, 10)}T17:00"></label>
+          <label>Inicio (${esc(tz)})<input name="start" type="datetime-local" required value="${todayLocal}T16:00"></label>
+          <label>Fin (${esc(tz)})<input name="end" type="datetime-local" required value="${todayLocal}T17:00"></label>
         </div>
-        <button class="btn primary" type="submit">${icon('plus')}Añadir bloque</button>
+        <button class="btn primary" type="submit">${icon('plus')}Guardar en servidor</button>
       </form>`)
       break
     case 'del-event':
-      orchState.calendar_events = orchState.calendar_events.filter(e => e.id !== el.dataset.id)
-      saveOrch()
+      if (!confirm('¿Eliminar este bloque de la agenda en el servidor?')) break
+      await mutateCloud(`/calendar/events?id=${encodeURIComponent(el.dataset.id)}`, {
+        method: 'DELETE',
+        summary: 'Eliminar evento',
+        successMsg: 'Bloque eliminado en Supabase.',
+      })
       break
     case 'new-reminder':
       compact('Nuevo recordatorio', `<form id="orch-rem-form" class="settings-form">
         <label>Recordatorio<input name="title" required placeholder="Ej. Revisar despliegue el viernes"></label>
-        <label>Fecha y hora<input name="remind_at" type="datetime-local" required value="${new Date().toISOString().slice(0, 10)}T18:00"></label>
-        <button class="btn primary" type="submit">${icon('plus')}Guardar recordatorio</button>
+        <label>Fecha y hora (${esc(tz)})<input name="remind_at" type="datetime-local" required value="${todayLocal}T18:00"></label>
+        <button class="btn primary" type="submit">${icon('plus')}Guardar en servidor</button>
       </form>`)
       break
-    case 'toggle-agent': {
-      const a = orchState.agents.find(x => x.slot === Number(el.dataset.slot))
-      if (a) { a.enabled = !a.enabled; saveOrch() }
+    case 'toggle-agent':
+      await mutateCloud('/ai/agents/toggle', {
+        method: 'POST',
+        body: { slot_number: Number(el.dataset.slot), enabled: el.dataset.enabled === '1' },
+        summary: `Cambiar estado del rol ${el.dataset.slot}`,
+        successMsg: 'Estado del rol actualizado en el servidor.',
+      })
       break
-    }
-    case 'sync-agent': {
-      const a = orchState.agents.find(x => x.slot === Number(el.dataset.slot))
-      if (a) {
-        a.sync_status = 'context_retrieved'
-        a.last_context = new Date().toISOString()
-        a.pending_events = 0
-        saveOrch()
-        announce(`Contexto actualizado para ${a.name}.`)
+    case 'toggle-provider': {
+      const wantEnable = el.dataset.enabled === '1'
+      const res = await mutateCloud('/ai/providers/toggle', {
+        method: 'POST',
+        body: { slug: el.dataset.slug, enabled: wantEnable },
+        summary: `Cambiar proveedor ${el.dataset.slug}`,
+      })
+      if (res.ok) {
+        const creds = res.data?.credentials_present ?? 0
+        announce(wantEnable && creds === 0
+          ? `Proveedor ${el.dataset.slug} sin credencial en Supabase Secrets; permanece pendiente.`
+          : `Estado de ${el.dataset.slug} confirmado en el servidor.`)
       }
       break
     }
-    case 'test-agent': {
-      const a = orchState.agents.find(x => x.slot === Number(el.dataset.slot))
-      const prov = orchState.providers.find(p => p.slug === a?.provider)
-      announce(prov?.enabled ? `${a.name}: proveedor ${prov.name} listo.` : `${a?.name}: proveedor sin conexión activa (modo determinista activo).`)
-      break
-    }
-    case 'toggle-provider': {
-      const p = orchState.providers.find(x => x.slug === el.dataset.slug)
-      if (p) {
-        p.enabled = !p.enabled
-        p.status = p.enabled ? 'connected' : 'disabled'
-        saveOrch()
+    case 'test-provider': {
+      el.disabled = true
+      const res = await mutateCloud('/ai/providers/test', {
+        method: 'POST',
+        body: { slug: el.dataset.slug },
+        summary: `Probar proveedor ${el.dataset.slug}`,
+      })
+      el.disabled = false
+      if (res.ok) {
+        announce(res.data?.ok
+          ? (res.data?.deterministic ? 'Sin API verificada; respaldo determinista activo.' : `Prueba exitosa en ${res.data.providerSlug} (${res.data.latencyMs} ms).`)
+          : (res.data?.message || 'Proveedor pendiente de secreto en servidor.'))
       }
       break
     }
     case 'new-memory':
       compact('Guardar en memoria central', `<form id="orch-mem-form" class="settings-form">
         <label>Título<input name="title" required placeholder="Ej. Preferencia de arquitectura"></label>
-        <label>Categoría<select name="category"><option value="personal">Personal</option><option value="project">Proyecto</option><option value="preference">Preferencia</option><option value="technical">Técnica</option></select></label>
+        <label>Categoría<select name="category"><option value="personal">Personal</option><option value="project">Proyecto</option><option value="preference">Preferencia</option><option value="technical">Técnica</option><option value="fact">Hecho</option></select></label>
         <label>Privacidad<select name="privacy"><option value="personal">Personal</option><option value="public">Público</option><option value="private">Privado</option><option value="confidential">Confidencial</option></select></label>
         <label>Contenido<textarea name="content" rows="3" required></textarea></label>
-        <button class="btn primary" type="submit">${icon('save')}Guardar recuerdo</button>
+        <button class="btn primary" type="submit">${icon('save')}Guardar en servidor</button>
       </form>`)
       break
     case 'del-memory':
-      orchState.memories = orchState.memories.filter(m => m.id !== el.dataset.id)
-      saveOrch()
+      if (!confirm('¿Archivar este recuerdo en la memoria central?')) break
+      await mutateCloud(`/memories?id=${encodeURIComponent(el.dataset.id)}`, {
+        method: 'DELETE',
+        summary: 'Archivar memoria',
+        successMsg: 'Recuerdo archivado en Supabase.',
+      })
       break
     case 'new-decision':
       compact('Registrar decisión técnica', `<form id="orch-dec-form" class="settings-form">
         <label>Título<input name="title" required placeholder="Ej. Usar Supabase Edge Functions"></label>
-        <label>Proyecto<input name="project" value="General"></label>
         <label>Decisión<textarea name="decision" rows="2" required></textarea></label>
         <label>Justificación<textarea name="justification" rows="2"></textarea></label>
-        <button class="btn primary" type="submit">${icon('save')}Registrar decisión</button>
+        <button class="btn primary" type="submit">${icon('save')}Registrar en servidor</button>
       </form>`)
       break
-    case 'read-notif': {
-      const n = orchState.notifications.find(x => x.id === el.dataset.id)
-      if (n) { n.read = true; saveOrch() }
+    case 'read-notif':
+      await mutateCloud('/notifications/read', {
+        method: 'POST',
+        body: { id: el.dataset.id },
+        summary: 'Marcar notificación leída',
+      })
       break
-    }
     case 'mark-all-read':
-      orchState.notifications.forEach(n => { n.read = true })
-      saveOrch()
+      await mutateCloud('/notifications/read-all', {
+        method: 'POST',
+        body: {},
+        summary: 'Marcar todas las notificaciones leídas',
+        successMsg: 'Notificaciones marcadas como leídas en el servidor.',
+      })
       break
     case 'new-automation':
       compact('Nueva automatización', `<form id="orch-auto-form" class="settings-form">
         <label>Nombre<input name="name" required placeholder="Ej. Alerta de entrega"></label>
         <label>CUANDO<select name="when"><option value="project.created">Se cree un proyecto en GitHub</option><option value="task.due_soon">Una tarea esté próxima a vencer</option><option value="project.inactive_14d">Un proyecto lleve 14 días inactivo</option></select></label>
         <label>ENTONCES<input name="then" required placeholder="Ej. Proponer bloque en agenda y notificar"></label>
-        <button class="btn primary" type="submit">${icon('plus')}Crear regla</button>
+        <button class="btn primary" type="submit">${icon('plus')}Crear en servidor</button>
       </form>`)
       break
-    case 'toggle-auto': {
-      const a = orchState.automations.find(x => x.id === el.dataset.id)
-      if (a) { a.enabled = !a.enabled; saveOrch() }
+    case 'toggle-auto':
+      await mutateCloud('/automations', {
+        method: 'PATCH',
+        body: { id: el.dataset.id, enabled: el.dataset.enabled === '1' },
+        summary: 'Cambiar regla automática',
+        successMsg: 'Regla actualizada en el servidor.',
+      })
       break
-    }
     case 'export-all': {
-      const payload = {
-        format: 'zafiro-orchestrator-backup-v1',
-        exported_at: new Date().toISOString(),
-        projects,
-        orchestrator: orchState,
+      let payload
+      if (hasActiveOwnerSession()) {
+        try {
+          payload = await apiRequest('/export')
+        } catch (err) {
+          announce(err.message || 'No se pudo exportar desde el servidor.')
+          break
+        }
+      } else {
+        payload = {
+          format: 'organizador-marco-v1-local',
+          exported_at: new Date().toISOString(),
+          projects,
+          note: 'Exportación solo local; inicia sesión de propietario para incluir datos de Supabase.',
+        }
       }
       const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
       const a = document.createElement('a')
       a.href = url
-      a.download = `zafiro-orchestrator-${new Date().toISOString().slice(0, 10)}.json`
+      a.download = `zafiro-respaldo-${todayLocal}.json`
       a.click()
       setTimeout(() => URL.revokeObjectURL(url), 1500)
-      announce('Copia completa de Zafiro descargada.')
+      announce(hasActiveOwnerSession() ? 'Copia completa descargada desde Supabase.' : 'Copia local de proyectos descargada.')
       break
     }
   }
 })
 
-document.addEventListener('submit', event => {
+document.addEventListener('submit', async event => {
   const form = event.target
-  if (form.id === 'orch-settings-form') {
+  const tz = orchState.profile.timezone || DEFAULT_TIMEZONE
+  if (form.id === 'orch-login-form') {
     event.preventDefault()
     const fd = new FormData(form)
-    orchState.profile.full_name = String(fd.get('full_name') || orchState.profile.full_name)
-    orchState.profile.timezone = String(fd.get('timezone') || 'America/Lima')
-    orchState.profile.work_start = String(fd.get('work_start') || '08:00')
-    orchState.profile.work_end = String(fd.get('work_end') || '18:00')
-    orchState.profile.autonomy_mode = String(fd.get('autonomy_mode') || 'asistido')
-    saveOrch()
-    announce('Configuración guardada.')
+    const btn = form.querySelector('button[type="submit"]')
+    if (btn) btn.disabled = true
+    try {
+      await loginOwnerSession(String(fd.get('secret') || ''), 'web-panel')
+      closeDialog()
+      await refreshCloud(true)
+    } catch (err) {
+      errorInDialog(err.message)
+    } finally {
+      if (btn) btn.disabled = false
+    }
+  } else if (form.id === 'orch-settings-form') {
+    event.preventDefault()
+    const fd = new FormData(form)
+    await mutateCloud('/settings', {
+      method: 'PATCH',
+      body: {
+        full_name: String(fd.get('full_name') || '').trim(),
+        timezone: String(fd.get('timezone') || DEFAULT_TIMEZONE).trim(),
+        work_start: String(fd.get('work_start') || '08:00'),
+        work_end: String(fd.get('work_end') || '18:00'),
+        autonomy_mode: String(fd.get('autonomy_mode') || 'asistido'),
+      },
+      summary: 'Guardar configuración',
+      successMsg: 'Configuración confirmada en Supabase.',
+    })
   } else if (form.id === 'orch-event-form') {
     event.preventDefault()
     const fd = new FormData(form)
-    orchState.calendar_events.push({
-      id: 'ev-' + Date.now(),
-      title: String(fd.get('title')),
-      project: String(fd.get('project') || 'General'),
-      start: String(fd.get('start')),
-      end: String(fd.get('end')),
-      source: 'internal',
-      status: 'confirmed',
-    })
+    const startIso = localInputToIso(String(fd.get('start')), tz)
+    const endIso = localInputToIso(String(fd.get('end')), tz)
     closeDialog()
-    saveOrch()
+    await mutateCloud('/calendar/events', {
+      method: 'POST',
+      body: {
+        title: String(fd.get('title')),
+        description: String(fd.get('description') || ''),
+        start_at: startIso,
+        end_at: endIso,
+        status: 'confirmed',
+      },
+      summary: `Crear bloque ${fd.get('title')}`,
+      successMsg: 'Bloque guardado en Supabase.',
+    })
   } else if (form.id === 'orch-rem-form') {
     event.preventDefault()
     const fd = new FormData(form)
-    orchState.reminders.push({
-      id: 'rem-' + Date.now(),
-      title: String(fd.get('title')),
-      remind_at: String(fd.get('remind_at')),
-      status: 'pending',
-    })
+    const remindIso = localInputToIso(String(fd.get('remind_at')), tz)
     closeDialog()
-    saveOrch()
+    await mutateCloud('/reminders', {
+      method: 'POST',
+      body: { title: String(fd.get('title')), remind_at: remindIso },
+      summary: `Recordatorio ${fd.get('title')}`,
+      successMsg: 'Recordatorio guardado en Supabase.',
+    })
   } else if (form.id === 'orch-mem-form') {
     event.preventDefault()
     const fd = new FormData(form)
-    orchState.memories.unshift({
-      id: 'mem-' + Date.now(),
-      title: String(fd.get('title')),
-      category: String(fd.get('category')),
-      privacy: String(fd.get('privacy')),
-      content: String(fd.get('content')),
-      agent: 'usuario',
-      updated_at: new Date().toISOString(),
-    })
     closeDialog()
-    saveOrch()
+    await mutateCloud('/memories', {
+      method: 'POST',
+      body: {
+        title: String(fd.get('title')),
+        category: String(fd.get('category')),
+        privacy_level: String(fd.get('privacy')),
+        content: String(fd.get('content')),
+      },
+      summary: `Guardar memoria ${fd.get('title')}`,
+      successMsg: 'Recuerdo guardado en Supabase.',
+    })
   } else if (form.id === 'orch-dec-form') {
     event.preventDefault()
     const fd = new FormData(form)
-    orchState.decisions.unshift({
-      id: 'dec-' + Date.now(),
-      title: String(fd.get('title')),
-      project: String(fd.get('project') || 'General'),
-      decision: String(fd.get('decision')),
-      justification: String(fd.get('justification') || ''),
-      status: 'active',
-      agent: 'usuario',
-      decided_at: new Date().toISOString(),
-    })
     closeDialog()
-    saveOrch()
+    await mutateCloud('/decisions', {
+      method: 'POST',
+      body: {
+        title: String(fd.get('title')),
+        decision: String(fd.get('decision')),
+        justification: String(fd.get('justification') || ''),
+      },
+      summary: `Registrar decisión ${fd.get('title')}`,
+      successMsg: 'Decisión registrada en Supabase.',
+    })
   } else if (form.id === 'orch-auto-form') {
     event.preventDefault()
     const fd = new FormData(form)
-    orchState.automations.push({
-      id: 'aut-' + Date.now(),
-      name: String(fd.get('name')),
-      when: String(fd.get('when')),
-      then: String(fd.get('then')),
-      enabled: true,
-      runs: 0,
-    })
     closeDialog()
-    saveOrch()
+    await mutateCloud('/automations', {
+      method: 'POST',
+      body: {
+        name: String(fd.get('name')),
+        trigger_event: String(fd.get('when')),
+        then: String(fd.get('then')),
+      },
+      summary: `Crear automatización ${fd.get('name')}`,
+      successMsg: 'Automatización guardada en Supabase.',
+    })
   }
 })
 
-// Drag-and-drop rescheduling in Agenda view
+// Drag-and-drop rescheduling in Agenda view (persisted to orchestrator-api!)
 let draggedEventId = null
 document.addEventListener('dragstart', event => {
   const chip = event.target.closest('[data-drag-event]')
@@ -1057,23 +1162,29 @@ document.addEventListener('dragleave', event => {
   const row = event.target.closest('[data-drop-hour]')
   if (row) row.classList.remove('drag-over')
 })
-document.addEventListener('drop', event => {
+document.addEventListener('drop', async event => {
   const row = event.target.closest('[data-drop-hour]')
   if (!row || !draggedEventId) return
   event.preventDefault()
   row.classList.remove('drag-over')
   const ev = orchState.calendar_events.find(x => x.id === draggedEventId)
   draggedEventId = null
-  if (!ev) return
+  if (!ev || !orchState.loaded_from_cloud) return
+  const tz = orchState.profile.timezone || DEFAULT_TIMEZONE
+  const b = getEventBounds(ev)
   const newHour = row.dataset.dropHour.slice(0, 2)
-  const durationMs = Math.max(30 * 60000, Date.parse(ev.end) - Date.parse(ev.start))
-  const datePart = ev.start.slice(0, 10)
-  const newStart = `${datePart}T${newHour}:00`
-  const newEndDate = new Date(Date.parse(newStart) + durationMs)
-  const hh = String(newEndDate.getHours()).padStart(2, '0')
-  const mm = String(newEndDate.getMinutes()).padStart(2, '0')
-  ev.start = newStart
-  ev.end = `${datePart}T${hh}:${mm}`
-  saveOrch()
-  announce(`Bloque «${ev.title}» reprogramado a las ${newHour}:00.`)
+  const durationMs = Math.max(30 * 60000, Date.parse(b.end) - Date.parse(b.start))
+  const datePart = localDateString(b.start, tz)
+  const newStartIso = localInputToIso(`${datePart}T${newHour}:00`, tz)
+  const newEndIso = new Date(Date.parse(newStartIso) + durationMs).toISOString()
+  await mutateCloud('/calendar/events', {
+    method: 'PATCH',
+    body: { id: ev.id, start_at: newStartIso, end_at: newEndIso, status: ev.status },
+    summary: `Reprogramar ${ev.title}`,
+    successMsg: `Bloque «${ev.title}» reprogramado a las ${newHour}:00 (${tz}).`,
+  })
+})
+
+window.addEventListener('online', () => {
+  if (hasActiveOwnerSession() && loadPendingOps().length) retryPendingOps()
 })

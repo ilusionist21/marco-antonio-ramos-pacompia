@@ -1,180 +1,507 @@
-import { storageKey } from './datos.js';
+import { storageKey } from './datos.js'
 
-export const ORCH_KEY = storageKey + ':orchestrator:v1';
-export const ORCH_ENDPOINT = 'https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/orchestrator-api';
+export const ORCH_KEY = storageKey + ':orchestrator:v2'
+export const PENDING_KEY = storageKey + ':orchestrator:pending:v1'
+export const SESSION_KEY = storageKey + ':owner-session:v1'
+export const ORCH_ENDPOINT = 'https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/orchestrator-api'
+export const DEFAULT_TIMEZONE = 'America/Lima'
 
 export const SYNC_LABELS = {
-  available_for_query: 'Información disponible para consulta',
+  available_for_query: 'Disponible para consulta',
   pending_update: 'Actualización pendiente',
-  sent: 'Información enviada',
+  sent: 'Enviada',
   confirmed: 'Recepción confirmada',
-  context_retrieved: 'Contexto recuperado por el agente',
-  incompatible_direct_push: 'Integración incompatible con actualización directa',
+  context_retrieved: 'Contexto recuperado',
+  incompatible_direct_push: 'Sin envío directo',
   sync_error: 'Error de sincronización',
-};
+}
+
+export const PROVIDER_STATUS_LABELS = {
+  connected: 'Conectado y verificado',
+  pending_secret: 'Pendiente de clave en servidor',
+  degraded: 'Degradado',
+  quota_exhausted: 'Cuota agotada',
+  disabled: 'Desactivado',
+  unconfigured: 'Sin configurar',
+  error: 'Error de conexión',
+}
 
 export const PRIVACY_LABELS = {
   public: 'Público',
   personal: 'Personal',
   private: 'Privado',
   confidential: 'Confidencial',
-};
+}
 
+export const INTEGRATION_STATUS_LABELS = {
+  connected: 'Conectado',
+  pending_auth: 'Pendiente de autorización',
+  degraded: 'Degradado',
+  unverified: 'Sin verificar',
+  error: 'Error',
+}
+
+/**
+ * Neutral, unauthenticated initial state: NO private repo names, NO emails,
+ * NO sample appointments, and NO hardcoded «Conectado» statuses.
+ */
 export function defaultOrchestratorState() {
-  const today = new Date().toISOString().slice(0, 10);
   return {
+    loaded_from_cloud: false,
+    last_cloud_sync_at: null,
+    billing_status: 'unknown_unverified',
+    cost_usd: null,
+    google_oauth_configured: false,
+    credential_counts: {},
     profile: {
-      full_name: 'Marco Antonio Ramos Pacompia',
+      full_name: '',
       github_username: 'ilusionist21',
       primary_language: 'es',
-      timezone: 'America/Lima',
+      timezone: DEFAULT_TIMEZONE,
       autonomy_mode: 'asistido',
       work_start: '08:00',
       work_end: '18:00',
       rest_days: ['Domingo'],
       sync_frequency_minutes: 360,
     },
-    providers: [
-      { slug: 'gemini', name: 'Google Gemini (Free Tier)', model: 'gemini-2.5-flash', status: 'connected', enabled: true, calls_today: 0, daily_limit: 250, latency_ms: 420, last_error: '', privacy: ['public', 'personal', 'private'], mcp: false, memory: false },
-      { slug: 'groq', name: 'Groq Cloud (Free Tier)', model: 'llama-3.3-70b-versatile', status: 'error', enabled: false, calls_today: 0, daily_limit: 200, latency_ms: null, last_error: 'Clave requiere renovación (HTTP 401)', privacy: ['public', 'personal'], mcp: false, memory: false },
-      { slug: 'manus', name: 'Manus API', model: 'manus-1', status: 'unconfigured', enabled: false, calls_today: 0, daily_limit: 50, latency_ms: null, last_error: 'Pendiente de verificación en nube', privacy: ['public', 'personal'], mcp: true, memory: false },
-      { slug: 'openai', name: 'OpenAI / Codex', model: 'gpt-4.1-mini', status: 'unconfigured', enabled: false, calls_today: 0, daily_limit: 100, latency_ms: null, last_error: 'Sin clave API configurada (usa MCP en Codex/ChatGPT)', privacy: ['public', 'personal', 'private'], mcp: true, memory: false },
-      { slug: 'anthropic', name: 'Anthropic Claude', model: 'claude-sonnet-4-20250514', status: 'unconfigured', enabled: false, calls_today: 0, daily_limit: 100, latency_ms: null, last_error: 'Sin clave API configurada', privacy: ['public', 'personal', 'private'], mcp: true, memory: false },
-      { slug: 'openrouter', name: 'OpenRouter (Free Models)', model: 'llama-3.3-70b-instruct:free', status: 'unconfigured', enabled: false, calls_today: 0, daily_limit: 150, latency_ms: null, last_error: 'Adaptador listo', privacy: ['public', 'personal'], mcp: false, memory: false },
-      { slug: 'mistral', name: 'Mistral AI (Free Tier)', model: 'mistral-small-latest', status: 'unconfigured', enabled: false, calls_today: 0, daily_limit: 150, latency_ms: null, last_error: 'Adaptador listo', privacy: ['public', 'personal'], mcp: false, memory: false },
-      { slug: 'deepseek', name: 'DeepSeek API', model: 'deepseek-chat', status: 'unconfigured', enabled: false, calls_today: 0, daily_limit: 100, latency_ms: null, last_error: 'Adaptador listo', privacy: ['public', 'personal'], mcp: false, memory: false },
-    ],
-    agents: [
-      { slot: 1, code: 'coordinadora', name: 'IA 1 — Coordinadora', role: 'Interpretar solicitudes y distribuir tareas', provider: 'gemini', enabled: true, sync_status: 'available_for_query', requests: 0, pending_events: 0, last_context: null },
-      { slot: 2, code: 'programadora', name: 'IA 2 — Programadora', role: 'Analizar proyectos y proponer soluciones técnicas', provider: 'gemini', enabled: true, sync_status: 'context_retrieved', requests: 0, pending_events: 0, last_context: null },
-      { slot: 3, code: 'investigadora', name: 'IA 3 — Investigadora', role: 'Investigar información y organizar fuentes', provider: 'gemini', enabled: true, sync_status: 'available_for_query', requests: 0, pending_events: 0, last_context: null },
-      { slot: 4, code: 'planificadora', name: 'IA 4 — Planificadora', role: 'Administrar agenda, prioridades y tiempos', provider: 'gemini', enabled: true, sync_status: 'available_for_query', requests: 0, pending_events: 0, last_context: null },
-      { slot: 5, code: 'analista', name: 'IA 5 — Analista', role: 'Evaluar avances, dependencias y problemas', provider: 'gemini', enabled: true, sync_status: 'available_for_query', requests: 0, pending_events: 0, last_context: null },
-      { slot: 6, code: 'creativa', name: 'IA 6 — Creativa', role: 'Proponer ideas, diseños y mejoras', provider: 'gemini', enabled: true, sync_status: 'available_for_query', requests: 0, pending_events: 0, last_context: null },
-      { slot: 7, code: 'supervisora', name: 'IA 7 — Supervisora', role: 'Revisar resultados y detectar inconsistencias', provider: 'gemini', enabled: true, sync_status: 'incompatible_direct_push', requests: 0, pending_events: 0, last_context: null },
-    ],
-    calendar_events: [
-      { id: 'ev-1', title: 'Revisar pendientes', project: 'General', start: `${today}T08:00`, end: `${today}T08:30`, source: 'internal', status: 'confirmed' },
-      { id: 'ev-2', title: 'Desarrollo Zafiro Orchestrator', project: 'zafiro-orchestrator', start: `${today}T08:30`, end: `${today}T10:30`, source: 'internal', status: 'confirmed' },
-      { id: 'ev-3', title: 'Descanso', project: 'Personal', start: `${today}T10:30`, end: `${today}T11:00`, source: 'internal', status: 'confirmed' },
-      { id: 'ev-4', title: 'Revisar documentación e investigación', project: 'bely', start: `${today}T11:00`, end: `${today}T12:30`, source: 'internal', status: 'proposed' },
-    ],
-    reminders: [
-      { id: 'rem-1', title: 'Verificar sincronización de repositorios privados', remind_at: `${today}T18:00`, status: 'pending' },
-    ],
-    memories: [
-      { id: 'mem-1', category: 'personal', title: 'Perfil y horario principal', content: 'Marco Antonio Ramos Pacompia (@ilusionist21). Idioma principal: español. Zona horaria: America/Lima.', privacy: 'personal', agent: 'system', updated_at: new Date().toISOString() },
-      { id: 'mem-2', category: 'preference', title: 'Presupuesto y uso gratuito', content: 'Presupuesto inicial y mensual de $0. Mantener desactivado cualquier consumo de pago en todas las APIs y nube.', privacy: 'personal', agent: 'system', updated_at: new Date().toISOString() },
-    ],
-    decisions: [
-      { id: 'dec-1', project: 'zafiro-orchestrator', title: 'Arquitectura $0 en Supabase + GitHub Pages', decision: 'Usar Supabase PostgreSQL + Edge Functions + pg_cron y GitHub Pages sin servidor de pago.', justification: 'Mantiene operación 24/7 con PC apagada dentro de cuotas gratuitas reales.', status: 'active', agent: 'coordinadora', decided_at: new Date().toISOString() },
-    ],
+    providers: [],
+    agents: [],
+    agent_sync_state: [],
+    agent_usage: [],
+    calendar_events: [],
+    reminders: [],
+    tasks: [],
+    memories: [],
+    decisions: [],
     summaries: [],
-    notifications: [
-      { id: 'not-1', category: 'system', priority: 'normal', title: 'Panel de control Zafiro Orchestrator activo', body: 'Conecta tu clave de propietario en «Acceso de IA» o configura Google Calendar en «Configuración» para sincronización en la nube.', read: false, created_at: new Date().toISOString() },
+    notifications: [],
+    automations: [],
+    jobs: [],
+    job_runs: [],
+    daily_plans: [],
+    weekly_plans: [],
+    integrations: [
+      { service: 'github', display_name: 'GitHub (@ilusionist21)', status: 'unverified', account_label: '', last_verified_at: null },
+      { service: 'github_pages', display_name: 'GitHub Pages', status: 'unverified', account_label: '', last_verified_at: null },
+      { service: 'supabase', display_name: 'Supabase', status: 'unverified', account_label: '', last_verified_at: null },
+      { service: 'google_calendar', display_name: 'Google Calendar API', status: 'unverified', account_label: '', last_verified_at: null },
     ],
-    automations: [
-      { id: 'aut-1', name: 'Nuevo repositorio en GitHub', when: 'project.created', then: 'Registrar en memoria central, generar descripción en español y notificar a IA autorizadas', enabled: true, runs: 0 },
-      { id: 'aut-2', name: 'Tarea próxima a vencer', when: 'task.due_soon', then: 'Buscar espacio libre en agenda y proponer sesión de trabajo', enabled: true, runs: 0 },
-      { id: 'aut-3', name: 'Proyecto inactivo 14 días', when: 'project.inactive_14d', then: 'Generar recomendación de seguimiento en notificaciones', enabled: true, runs: 0 },
-    ],
-    jobs: [
-      { key: 'check_reminders', title: 'Revisar recordatorios próximos', schedule: 'Cada 15 minutos', status: 'idle' },
-      { key: 'process_pending_events', title: 'Procesar eventos pendientes', schedule: 'Cada 30 minutos', status: 'idle' },
-      { key: 'check_integrations_health', title: 'Revisar novedades y errores de integración', schedule: 'Cada hora', status: 'idle' },
-      { key: 'reconcile_github', title: 'Reconciliar información de GitHub', schedule: 'Cada 6 horas', status: 'idle' },
-      { key: 'daily_morning_briefing', title: 'Preparar resumen del día', schedule: 'Diariamente 07:00', status: 'idle' },
-      { key: 'daily_evening_review', title: 'Revisar pendientes y avances', schedule: 'Diariamente 21:00', status: 'idle' },
-      { key: 'weekly_sunday_plan', title: 'Preparar planificación semanal', schedule: 'Cada domingo', status: 'idle' },
-      { key: 'detect_inactive_projects', title: 'Detectar proyectos inactivos', schedule: 'Semanalmente', status: 'idle' },
-    ],
-  };
-}
-
-export function loadOrchestratorState() {
-  try {
-    const raw = localStorage.getItem(ORCH_KEY);
-    if (!raw) return defaultOrchestratorState();
-    return { ...defaultOrchestratorState(), ...JSON.parse(raw) };
-  } catch {
-    return defaultOrchestratorState();
+    system_health: [],
+    pending_ops: [],
   }
 }
 
-export function saveOrchestratorState(state) {
-  try {
-    localStorage.setItem(ORCH_KEY, JSON.stringify(state));
-  } catch {
-    /* localStorage quota exceeded */
+export function localDateString(input = new Date(), timeZone = DEFAULT_TIMEZONE) {
+  const date = input instanceof Date ? input : new Date(input)
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  const y = parts.find(p => p.type === 'year')?.value
+  const m = parts.find(p => p.type === 'month')?.value
+  const d = parts.find(p => p.type === 'day')?.value
+  return `${y}-${m}-${d}`
+}
+
+export function localDayBounds(dateStr, timeZone = DEFAULT_TIMEZONE) {
+  const noonUtc = Date.parse(`${dateStr}T12:00:00Z`)
+  const offsetParts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    timeZoneName: 'shortOffset',
+    hour: '2-digit',
+  }).formatToParts(new Date(noonUtc))
+  const tzName = offsetParts.find(p => p.type === 'timeZoneName')?.value || 'GMT-5'
+  const match = tzName.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/)
+  let offsetMinutes = -300
+  if (match) {
+    const sign = match[1] === '-' ? -1 : 1
+    offsetMinutes = sign * (Number(match[2]) * 60 + Number(match[3] || 0))
+  } else if (tzName === 'GMT' || tzName === 'UTC') {
+    offsetMinutes = 0
   }
+  const midnightUtcMs = Date.parse(`${dateStr}T00:00:00Z`)
+  const startMs = midnightUtcMs - offsetMinutes * 60000
+  return { startMs, endMs: startMs + 86400000 }
+}
+
+export function getEventBounds(ev) {
+  return {
+    start: ev.start_at || ev.start || '',
+    end: ev.end_at || ev.end || '',
+  }
+}
+
+export function eventOverlapsLocalDay(ev, dateStr, timeZone = DEFAULT_TIMEZONE) {
+  if (ev.status === 'cancelled') return false
+  const { start, end } = getEventBounds(ev)
+  const s = Date.parse(start)
+  let e = Date.parse(end)
+  if (!Number.isFinite(s) || !Number.isFinite(e)) return false
+  if (e <= s) e = s + 1
+  const bounds = localDayBounds(dateStr, timeZone)
+  return s < bounds.endMs && e > bounds.startMs
+}
+
+export function formatLocalTime(iso, timeZone = DEFAULT_TIMEZONE) {
+  const d = new Date(iso)
+  if (!Number.isFinite(d.getTime())) return ''
+  return new Intl.DateTimeFormat('es-PE', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(d)
+}
+
+export function formatLocalDateTime(iso, timeZone = DEFAULT_TIMEZONE) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (!Number.isFinite(d.getTime())) return '—'
+  return new Intl.DateTimeFormat('es-PE', {
+    timeZone,
+    dateStyle: 'short',
+    timeStyle: 'short',
+  }).format(d)
+}
+
+export function localInputToIso(value, timeZone = DEFAULT_TIMEZONE) {
+  if (!value) return ''
+  if (/[zZ]|[+-]\d{2}:\d{2}$/.test(value)) return new Date(value).toISOString()
+  // Interpret YYYY-MM-DDTHH:mm strictly in the profile timezone (default America/Lima UTC-5)
+  const datePart = value.slice(0, 10)
+  const timePart = value.slice(11, 16) || '00:00'
+  const [hh, mm] = timePart.split(':').map(Number)
+  const bounds = localDayBounds(datePart, timeZone)
+  return new Date(bounds.startMs + (hh * 60 + mm) * 60000).toISOString()
+}
+
+export function loadPendingOps() {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+export function savePendingOps(ops) {
+  try {
+    localStorage.setItem(PENDING_KEY, JSON.stringify(ops))
+  } catch {
+    /* ignore storage quota */
+  }
+}
+
+export function getOwnerSession() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed?.token || !parsed?.expires_at || Date.parse(parsed.expires_at) <= Date.now()) {
+      sessionStorage.removeItem(SESSION_KEY)
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+export function clearOwnerSession() {
+  try {
+    sessionStorage.removeItem(SESSION_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
+export function hasActiveOwnerSession() {
+  return Boolean(getOwnerSession())
+}
+
+export async function loginOwnerSession(secret, label = 'web-panel') {
+  const res = await fetch(ORCH_ENDPOINT + '/auth/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ secret, label }),
+    credentials: 'omit',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(12000),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw Error(data.error || `Error de autenticación (HTTP ${res.status}).`)
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify({ token: data.token, expires_at: data.expires_at }))
+  return data
+}
+
+export async function logoutOwnerSession() {
+  const sess = getOwnerSession()
+  clearOwnerSession()
+  if (!sess?.token) return
+  try {
+    await fetch(ORCH_ENDPOINT + '/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + sess.token },
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    })
+  } catch {
+    /* local session already cleared */
+  }
+}
+
+export async function apiRequest(path, { method = 'GET', body } = {}) {
+  const sess = getOwnerSession()
+  if (!sess?.token) {
+    const err = new Error('Inicia sesión de propietario para guardar o consultar datos en la nube.')
+    err.code = 'UNAUTHENTICATED'
+    throw err
+  }
+  const headers = { Authorization: 'Bearer ' + sess.token }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  let res
+  try {
+    res = await fetch(ORCH_ENDPOINT + path, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(16000),
+    })
+  } catch (networkErr) {
+    const err = new Error('Sin conexión con el servidor. La operación quedó pendiente en este navegador.')
+    err.isOffline = true
+    err.cause = networkErr
+    throw err
+  }
+  const data = await res.json().catch(() => ({}))
+  if (res.status === 401) {
+    clearOwnerSession()
+    const err = new Error('Tu sesión de propietario expiró. Inicia sesión nuevamente.')
+    err.code = 'SESSION_EXPIRED'
+    throw err
+  }
+  if (!res.ok) {
+    const err = new Error(data.error || `Error del servidor (HTTP ${res.status}).`)
+    err.status = res.status
+    err.payload = data
+    throw err
+  }
+  return data
 }
 
 export async function fetchCloudOverview() {
+  if (!hasActiveOwnerSession()) return { ok: false, reason: 'unauthenticated' }
   try {
-    const link = JSON.parse(localStorage.getItem(storageKey + ':enlace-mcp') || 'null');
-    if (!link?.key) return null;
-    const res = await fetch(ORCH_ENDPOINT + '/overview', {
-      headers: { Authorization: 'Bearer ' + link.key },
-      credentials: 'omit',
-      cache: 'no-store',
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
+    const data = await apiRequest('/overview')
+    return { ok: true, data }
+  } catch (err) {
+    return { ok: false, reason: err.code || (err.isOffline ? 'offline' : 'error'), error: err.message }
   }
+}
+
+export function applyCloudOverview(cloud, pendingOps = []) {
+  const base = defaultOrchestratorState()
+  const prof = cloud.profile || {}
+  const prefs = cloud.preferences || {}
+  const wh = prefs.work_hours || {}
+  const providersById = new Map((cloud.ai_providers || []).map(p => [p.id, p]))
+  const usageByAgent = new Map()
+  for (const u of cloud.agent_usage || []) {
+    if (u.agent_id) usageByAgent.set(u.agent_id, (usageByAgent.get(u.agent_id) || 0) + 1)
+  }
+  const syncByClient = new Map((cloud.agent_sync_state || []).map(s => [s.client_name, s]))
+
+  return {
+    ...base,
+    loaded_from_cloud: true,
+    last_cloud_sync_at: new Date().toISOString(),
+    billing_status: cloud.billing_status || 'unknown_unverified',
+    cost_usd: cloud.cost_usd ?? null,
+    google_oauth_configured: Boolean(cloud.google_oauth_configured),
+    credential_counts: cloud.credential_counts || {},
+    profile: {
+      full_name: prof.full_name || '',
+      github_username: prof.github_username || 'ilusionist21',
+      primary_language: prof.primary_language || 'es',
+      timezone: prof.timezone || DEFAULT_TIMEZONE,
+      autonomy_mode: prefs.autonomy_mode || 'asistido',
+      work_start: wh.start || '08:00',
+      work_end: wh.end || '18:00',
+      rest_days: prefs.rest_days || ['Domingo'],
+      sync_frequency_minutes: prefs.sync_frequency_minutes || 360,
+    },
+    providers: (cloud.ai_providers || []).map(p => ({
+      id: p.id,
+      slug: p.slug,
+      name: p.name,
+      model: p.model,
+      status: p.connection_status,
+      enabled: Boolean(p.enabled),
+      calls_today: p.calls_today ?? 0,
+      daily_call_limit: p.daily_call_limit ?? 0,
+      latency_ms: p.avg_latency_ms ?? null,
+      last_success_at: p.last_success_at || null,
+      last_error: p.last_error || '',
+      privacy: p.allowed_privacy_levels || ['public', 'personal'],
+      mcp: Boolean(p.supports_mcp),
+      memory: Boolean(p.supports_persistent_memory),
+      credentials_present: (cloud.credential_counts || {})[p.slug] ?? 0,
+    })),
+    agents: (cloud.ai_agents || []).map(a => {
+      const prov = providersById.get(a.provider_id)
+      const sync = syncByClient.get(a.code)
+      return {
+        id: a.id,
+        slot: a.slot_number,
+        code: a.code,
+        name: a.name,
+        role: a.responsibility,
+        provider: prov?.slug || 'sin asignar',
+        enabled: Boolean(a.enabled),
+        sync_status: sync?.sync_status || 'available_for_query',
+        requests: usageByAgent.get(a.id) || 0,
+        pending_events: sync?.pending_events_count ?? 0,
+        last_context: sync?.last_context_retrieved_at || null,
+      }
+    }),
+    agent_sync_state: cloud.agent_sync_state || [],
+    agent_usage: cloud.agent_usage || [],
+    calendar_events: (cloud.calendar_events || []).map(e => ({
+      ...e,
+      start: e.start_at,
+      end: e.end_at,
+      project: e.project_id ? ((cloud.projects || []).find(p => p.id === e.project_id)?.name || 'Proyecto') : 'General',
+    })),
+    reminders: cloud.reminders || [],
+    tasks: cloud.tasks || [],
+    memories: (cloud.memories || []).map(m => ({
+      id: m.id,
+      category: m.category,
+      title: m.title,
+      content: m.content,
+      privacy: m.privacy_level || 'personal',
+      agent: m.source_agent || 'system',
+      updated_at: m.updated_at,
+    })),
+    decisions: (cloud.decisions || []).map(d => ({
+      id: d.id,
+      project: d.project_id ? ((cloud.projects || []).find(p => p.id === d.project_id)?.name || 'Proyecto') : 'General',
+      title: d.title,
+      decision: d.decision,
+      justification: d.justification || '',
+      status: d.status,
+      agent: d.source_agent || 'system',
+      decided_at: d.decided_at,
+    })),
+    summaries: cloud.conversation_summaries || [],
+    notifications: (cloud.notifications || []).map(n => ({
+      id: n.id,
+      category: n.category,
+      priority: n.priority,
+      title: n.title,
+      body: n.body,
+      read: Boolean(n.read_at),
+      created_at: n.created_at,
+    })),
+    automations: (cloud.automations || []).map(a => ({
+      id: a.id,
+      name: a.name,
+      when: a.trigger_event,
+      then: Array.isArray(a.actions) ? a.actions.join(', ') : String(a.description || ''),
+      enabled: Boolean(a.enabled),
+      runs: a.run_count ?? 0,
+    })),
+    jobs: cloud.scheduled_jobs || [],
+    job_runs: cloud.job_runs || [],
+    daily_plans: cloud.daily_plans || [],
+    weekly_plans: cloud.weekly_plans || [],
+    integrations: (cloud.integrations || []).map(i => ({
+      service: i.service,
+      display_name: i.display_name || i.service,
+      status: i.status || 'unverified',
+      account_label: i.account_label || '',
+      last_verified_at: i.last_verified_at || null,
+      last_error: i.last_error || '',
+    })),
+    system_health: cloud.system_health || [],
+    pending_ops: pendingOps,
+  }
+}
+
+export function loadOrchestratorState() {
+  return { ...defaultOrchestratorState(), pending_ops: loadPendingOps() }
+}
+
+export function saveOrchestratorState(_state) {
+  // Owner cloud state is NEVER persisted to public/permanent localStorage; only pending offline ops are stored.
 }
 
 export function detectLocalConflicts(events) {
   const active = events
-    .filter((e) => e.status !== 'cancelled')
-    .map((e) => ({ ...e, s: Date.parse(e.start), e: Date.parse(e.end) }))
-    .filter((e) => Number.isFinite(e.s) && Number.isFinite(e.e))
-    .sort((a, b) => a.s - b.s);
-  const conflicts = [];
+    .filter(e => e.status !== 'cancelled')
+    .map(e => {
+      const { start, end } = getEventBounds(e)
+      return { ...e, s: Date.parse(start), e: Date.parse(end) }
+    })
+    .filter(e => Number.isFinite(e.s) && Number.isFinite(e.e))
+    .sort((a, b) => a.s - b.s)
+  const conflicts = []
   for (let i = 0; i < active.length; i++) {
     for (let j = i + 1; j < active.length; j++) {
-      if (active[j].s >= active[i].e) break;
-      conflicts.push({ a: active[i], b: active[j] });
+      if (active[j].s >= active[i].e) break
+      conflicts.push({ a: active[i], b: active[j] })
     }
   }
-  return conflicts;
+  return conflicts
 }
 
 export function computeProjectProgress(project) {
   if (!project.tasks || project.tasks.length === 0) {
-    return { pct: null, label: 'Pendiente de estimación' };
+    return { pct: null, label: 'Pendiente de estimación' }
   }
-  const done = project.tasks.filter((t) => t.done).length;
-  const pct = Math.round((done / project.tasks.length) * 100);
-  return { pct, label: `${pct}% (${done}/${project.tasks.length})` };
+  const done = project.tasks.filter(t => t.done).length
+  const pct = Math.round((done / project.tasks.length) * 100)
+  return { pct, label: `${pct}% (${done}/${project.tasks.length})` }
 }
 
-export function buildDailyRecommendation(projects, state) {
-  const openTasks = [];
+export function buildDailyRecommendation(projects, state, timeZone = DEFAULT_TIMEZONE) {
+  const openTasks = []
   for (const p of projects) {
-    p.tasks.forEach((t, idx) => {
+    ;(p.tasks || []).forEach((t, idx) => {
       if (!t.done) {
-        const baseScore = (p.star ? 30 : 10) + (p.state === 'active' ? 30 : 10) + Math.max(0, 20 - idx * 2);
+        const baseScore = (p.star ? 30 : 10) + (p.state === 'active' ? 30 : 10) + Math.max(0, 20 - idx * 2)
         openTasks.push({
           project: p.name,
           text: t.text,
           score: baseScore,
           reason: p.star ? 'proyecto favorito y activo' : p.state === 'active' ? 'proyecto activo prioritario' : 'tarea pendiente en cola',
-        });
+        })
       }
-    });
+    })
   }
-  openTasks.sort((a, b) => b.score - a.score);
-  const today = new Date().toISOString().slice(0, 10);
-  const todayEvents = state.calendar_events.filter((e) => e.start.startsWith(today) && e.status !== 'cancelled');
+  openTasks.sort((a, b) => b.score - a.score)
+  const today = localDateString(new Date(), timeZone)
+  const todayEvents = (state.calendar_events || []).filter(e => eventOverlapsLocalDay(e, today, timeZone))
+  const greetName = state.profile?.full_name ? state.profile.full_name.split(' ')[0] : ''
+  const cloudTasksOpen = (state.tasks || []).filter(t => t.status === 'todo' || t.status === 'in_progress').length
   return {
+    today,
     openTasks,
+    cloudTasksOpen,
     todayEvents,
-    greeting: `Hola, Marco. Hoy tienes ${todayEvents.length} bloque(s) en agenda y ${openTasks.length} tarea(s) abierta(s).`,
+    greeting: greetName
+      ? `Hola, ${greetName}. Hoy (${today}) tienes ${todayEvents.length} bloque(s) en agenda y ${openTasks.length} tarea(s) local(es).`
+      : `Resumen del ${today} (${timeZone}): ${todayEvents.length} bloque(s) en agenda y ${openTasks.length} tarea(s) local(es).`,
     topAdvice: openTasks[0]
-      ? `Te recomiendo empezar por «${openTasks[0].text}» en ${openTasks[0].project} (${openTasks[0].reason}).`
-      : 'No tienes tareas pendientes urgentes. Buen momento para planificar la semana.',
-  };
+      ? `Prioridad local sugerida: «${openTasks[0].text}» en ${openTasks[0].project} (${openTasks[0].reason}).`
+      : state.loaded_from_cloud
+        ? 'No hay tareas locales abiertas; revisa las tareas sincronizadas o planifica tu día.'
+        : 'Inicia sesión de propietario para cargar tu agenda, memoria, tareas en la nube y estado real de las siete IA.',
+  }
 }
