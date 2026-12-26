@@ -76,20 +76,19 @@ function renderScopes(requested) {
   for (const sc of ordered) {
     const [title, tag] = SCOPE_LABELS[sc]
     const label = document.createElement('label')
-    label.style.cssText = 'display:flex;align-items:flex-start;gap:9px;cursor:pointer;margin:0'
+    label.className = 'oauth-scope-option'
     const cb = document.createElement('input')
     cb.type = 'checkbox'
     cb.name = 'scope'
     cb.value = sc
     // Least privilege by default: ONLY report scopes come pre-checked.
     cb.checked = RECOMMENDED.has(sc)
-    cb.style.cssText = 'margin-top:3px;accent-color:#ff5056'
     const textWrap = document.createElement('span')
     const strong = document.createElement('strong')
-    strong.style.color = '#fff'
+    strong.className = 'oauth-scope-title'
     strong.textContent = title
     const meta = document.createElement('small')
-    meta.style.cssText = 'display:block;color:#9d9da6'
+    meta.className = 'oauth-scope-meta'
     meta.textContent = `${tag} · ${sc}`
     textWrap.append(strong, meta)
     label.append(cb, textWrap)
