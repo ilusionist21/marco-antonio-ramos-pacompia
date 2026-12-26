@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es-PE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://hmnqwxtzadmendahyvyf.supabase.co; base-uri 'none'; object-src 'none'; form-action 'none'">
+  <title>Autorizar conexión · Zafiro</title>
+  <link rel="icon" href="recursos/zafiro.svg?v=6">
+  <link rel="preload" href="recursos/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="estilos.css?v=6">
+  <link rel="stylesheet" href="acceso.css?v=8">
+  <script src="autorizar.js?v=1" type="module"></script>
+</head>
+<body class="private-lock">
+  <section id="gate" aria-label="Autorización de conexión MCP">
+    <div class="entry-cover">
+      <div class="entry-brand"><img width="44" height="44" src="recursos/zafiro.svg" alt="">Zafiro</div>
+      <div class="entry-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><span></span></div>
+      <p>Control de acceso<span>.</span></p>
+    </div>
+    <div class="entry-right">
+      <form id="entry-form" style="max-width:440px">
+        <div class="entry-flag"><b></b> Autorización MCP · OAuth 2.1</div>
+        <h1>Autorizar aplicación</h1>
+        <p id="auth-summary">Validando solicitud de conexión…</p>
+
+        <div id="auth-details" hidden>
+          <div style="border:1px solid #2b2b30;border-radius:12px;padding:14px 16px;background:#141417;margin-bottom:18px;font-size:13px;line-height:1.6">
+            <div><strong style="color:#fff">Aplicación:</strong> <span id="client-name" style="color:#d3d3d6"></span></div>
+            <div><strong style="color:#fff">Retorno verificado:</strong> <code id="redirect-origin" style="color:#d3d3d6;word-break:break-all"></code></div>
+          </div>
+
+          <label for="connection-label">Nombre en tu lista de Conexiones</label>
+          <div class="passline"><input id="connection-label" type="text" maxlength="36" autocomplete="off" placeholder="Ej. Muse"></div>
+
+          <fieldset style="border:1px solid #2b2b30;border-radius:12px;padding:12px 14px;margin:14px 0 18px">
+            <legend style="padding:0 6px;font-size:13px;color:#d3d3d6">Permisos a conceder (puedes revocarlos cuando quieras)</legend>
+            <div id="scopes-box" style="display:grid;gap:8px;font-size:13px;color:#d3d3d6"></div>
+          </fieldset>
+
+          <div id="owner-pass-wrap">
+            <label for="owner-pass">Contraseña de propietario de Zafiro</label>
+            <div class="passline">
+              <input id="owner-pass" name="password" type="password" autocomplete="current-password" maxlength="160" placeholder="Tu contraseña de Zafiro">
+              <button type="button" id="toggle-pass">Mostrar</button>
+            </div>
+          </div>
+          <p id="session-ready" hidden style="font-size:13px;color:#8ee4af;margin:0 0 14px">Sesión de propietario activa en esta pestaña.</p>
+
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button type="submit" id="approve-btn" class="entry-approve" style="flex:1;min-width:170px;background:#fafafa;color:#101012;border:0;border-radius:11px;padding:14px;min-height:48px;font-size:14px;font-weight:700;cursor:pointer">Autorizar y volver</button>
+            <button type="button" id="deny-btn" style="flex:0 0 auto;background:transparent;color:#d3d3d6;border:1px solid #3c3c41;border-radius:11px;padding:14px 18px;min-height:48px;font-size:14px;font-weight:600;cursor:pointer">Rechazar</button>
+          </div>
+        </div>
+
+        <div id="entry-error" role="alert" style="margin-top:14px"></div>
+        <p style="font-size:12px;color:#8b8b94;margin-top:22px;line-height:1.5">Solo se envía un código temporal PKCE de un solo uso al destino verificado. Nunca se comparten contraseñas ni claves manuales.</p>
+      </form>
+    </div>
+  </section>
+</body>
+</html>

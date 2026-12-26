@@ -104,9 +104,9 @@ export function connections(){
      <button type="button" class="btn primary" data-issue-agent="dots">Crear clave mínima para Dots</button>
    </article>
    <article class="sub-card">
-     <div class="card-head"><strong>Muse</strong><span class="p-badge p-state-unknown" data-agent-badge="muse"><i class="dot"></i>Sin vincular</span></div>
-     <p class="muted prose">Plataforma pendiente de confirmar. Puede enviar informes al invocar la herramienta MCP o la API con cabecera Bearer cuando el cliente lo admita; no presupone avisos automáticos en segundo plano ni lectura de conversaciones.</p>
-     <button type="button" class="btn primary" data-issue-agent="muse">Crear clave mínima para Muse</button>
+     <div class="card-head"><strong>Muse</strong><span class="p-badge p-state-review" data-agent-badge="muse"><i class="dot"></i>Enlace disponible</span></div>
+     <p class="muted prose">Pega únicamente este enlace MCP en Muse y autoriza el acceso en pantalla una vez si el cliente admite autorización interactiva. «Muse conectado» permanecerá pendiente hasta comprobar el primer acceso real desde Muse.</p>
+     <div class="linkrow"><code class="mcpurl" id="museMcpEndpoint">${mcpUrl}</code><button type="button" class="btn primary" id="copyMuseMcp">Copiar enlace MCP</button></div>
    </article>
  </div>
  <div class="prompt-box">
@@ -168,8 +168,8 @@ export function mountConnections(announce){
    }catch(e){clock.textContent=e.message}
    finally{issue.disabled=false}
  }
- function copy(id){return async()=>{try{await navigator.clipboard.writeText($(id).textContent);announce(id==='endpoint'?'Enlace MCP copiado':id==='reportsEndpoint'?'URL de encargos copiada':id==='updatesEndpoint'?'URL de novedades copiada':id==='agentBasePrompt'?'Instrucción copiada':'Clave copiada','success')}catch{announce('Selecciona y copia el texto manualmente.','warning')}}}
- $('copyUrl').onclick=copy('endpoint');$('copyToken').onclick=copy('newToken');$('copyReportsUrl').onclick=copy('reportsEndpoint');$('copyUpdatesUrl').onclick=copy('updatesEndpoint');$('copyAgentPrompt').onclick=copy('agentBasePrompt')
+ function copy(id){return async()=>{try{await navigator.clipboard.writeText($(id).textContent);announce(id==='endpoint'||id==='museMcpEndpoint'?'Enlace MCP copiado':id==='reportsEndpoint'?'URL de encargos copiada':id==='updatesEndpoint'?'URL de novedades copiada':id==='agentBasePrompt'?'Instrucción copiada':'Clave copiada','success')}catch{announce('Selecciona y copia el texto manualmente.','warning')}}}
+ $('copyUrl').onclick=copy('endpoint');$('copyMuseMcp').onclick=copy('museMcpEndpoint');$('copyToken').onclick=copy('newToken');$('copyReportsUrl').onclick=copy('reportsEndpoint');$('copyUpdatesUrl').onclick=copy('updatesEndpoint');$('copyAgentPrompt').onclick=copy('agentBasePrompt')
  $('hideToken').onclick=()=>{$('newToken').textContent='';$('clientResult').hidden=true}
  document.querySelectorAll('[data-issue-agent]').forEach(btn=>{
    btn.onclick=async()=>{
@@ -195,7 +195,10 @@ export function mountConnections(announce){
      const matches=items.filter(it=>String(it.client_name).toLowerCase()===target||String(it.client_name).toLowerCase().startsWith(target+'-'))
      const canReport=matches.some(it=>Array.isArray(it.scopes)&&(it.scopes.includes('updates.report')||it.scopes.includes('delegations.report')))
      const reported=matches.some(it=>Number(it.reports_count||0)>0 || Number(it.updates_count||0)>0)
+     const oauthUsed=matches.some(it=>it.auth_method==='oauth' && it.last_used_at)
      if(reported){badge.className='p-badge p-state-done';badge.innerHTML='<i class="dot"></i>Primer informe recibido'}
+     else if(target==='muse' && oauthUsed){badge.className='p-badge p-state-done';badge.innerHTML='<i class="dot"></i>Muse conectado'}
+     else if(target==='muse'){badge.className='p-badge p-state-review';badge.innerHTML='<i class="dot"></i>Enlace disponible'}
      else if(canReport){badge.className='p-badge p-state-review';badge.innerHTML='<i class="dot"></i>Clave de informe creada (sin informes)'}
      else if(matches.length>0){badge.className='p-badge p-state-unknown';badge.innerHTML='<i class="dot"></i>Sin permiso de informe'}
      else{badge.className='p-badge p-state-unknown';badge.innerHTML='<i class="dot"></i>Sin vincular'}
@@ -205,7 +208,8 @@ export function mountConnections(announce){
    for(const item of items){
      const row=document.createElement('div'),info=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small')
      row.className='mcp-client'
-     title.textContent=item.client_name+(item.max_privacy_level==='private'?' · Privado':'')
+     const methodTag=item.auth_method==='oauth'?' · OAuth':''
+     title.textContent=item.client_name+methodTag+(item.max_privacy_level==='private'?' · Privado':'')
      const used=item.last_used_at?new Date(item.last_used_at).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'}):'Sin actividad'
      const ackSeq=Number(item.last_confirmed_seq||0)
      const sync=syncNames[item.sync_status]||item.sync_status||'Sin registro'

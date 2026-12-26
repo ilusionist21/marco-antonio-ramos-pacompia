@@ -1,0 +1,205 @@
+const OAUTH_BASE = 'https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/zafiro-oauth'
+const ACCESO_URL = 'https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/zafiro-acceso'
+const SESSION_KEY = 'marco:organizador:proyectos:v1:owner-session:v1'
+
+const SCOPE_LABELS = {
+  'delegations.report': ['Informar encargos propios', 'Mínimo recomendado para informar'],
+  'updates.report': ['Informar novedades de conversaciones (privadas por defecto)', 'Mínimo recomendado para informar'],
+  'projects.read': ['Leer proyectos públicos', 'Catálogo'],
+  'projects.private.read': ['Leer proyectos privados', 'Acceso ampliado'],
+  'tasks.read': ['Leer tareas', 'Acceso ampliado'],
+  'tasks.write': ['Crear y completar tareas', 'Acceso ampliado'],
+  'calendar.read': ['Leer agenda', 'Acceso ampliado'],
+  'calendar.write': ['Crear y mover eventos', 'Acceso ampliado'],
+  'memory.read': ['Leer memoria personal', 'Acceso ampliado'],
+  'memory.write': ['Guardar recuerdos en memoria', 'Acceso ampliado'],
+}
+
+const RECOMMENDED = new Set(['delegations.report', 'updates.report'])
+const $ = id => document.getElementById(id)
+
+function activeOwnerToken() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed?.token || !parsed?.expires_at) return null
+    if (Date.parse(parsed.expires_at) <= Date.now()) return null
+    return parsed.token
+  } catch {
+    return null
+  }
+}
+
+function readOAuthParams() {
+  const q = new URLSearchParams(location.search)
+  return {
+    client_id: q.get('client_id') || '',
+    redirect_uri: q.get('redirect_uri') || '',
+    response_type: q.get('response_type') || '',
+    scope: q.get('scope') || '',
+    state: q.get('state') || '',
+    code_challenge: q.get('code_challenge') || '',
+    code_challenge_method: q.get('code_challenge_method') || '',
+    resource: q.get('resource') || '',
+  }
+}
+
+async function authenticateOwnerIfNeeded() {
+  const existing = activeOwnerToken()
+  if (existing) return existing
+  const pass = $('owner-pass').value
+  if (!pass || pass.length < 8) {
+    throw new Error('Ingresa tu contraseña de propietario de Zafiro.')
+  }
+  const resp = await fetch(ACCESO_URL, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: 'password', password: pass }),
+    signal: AbortSignal.timeout(20000),
+  })
+  if (!resp.ok) {
+    throw new Error(resp.status === 429 ? 'Demasiados intentos. Espera 10 minutos.' : 'Contraseña incorrecta.')
+  }
+  const sess = await resp.json()
+  if (!sess?.token) throw new Error('No se pudo iniciar sesión.')
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify({ token: sess.token, expires_at: sess.expires_at }))
+  $('owner-pass').value = ''
+  return sess.token
+}
+
+function renderScopes(requested) {
+  const box = $('scopes-box')
+  box.replaceChildren()
+  const ordered = [...new Set([...RECOMMENDED, ...requested])].filter(s => Object.hasOwn(SCOPE_LABELS, s))
+  for (const sc of ordered) {
+    const [title, tag] = SCOPE_LABELS[sc]
+    const label = document.createElement('label')
+    label.style.cssText = 'display:flex;align-items:flex-start;gap:9px;cursor:pointer;margin:0'
+    const cb = document.createElement('input')
+    cb.type = 'checkbox'
+    cb.name = 'scope'
+    cb.value = sc
+    // Least privilege by default: ONLY report scopes come pre-checked.
+    cb.checked = RECOMMENDED.has(sc)
+    cb.style.cssText = 'margin-top:3px;accent-color:#ff5056'
+    const textWrap = document.createElement('span')
+    const strong = document.createElement('strong')
+    strong.style.color = '#fff'
+    strong.textContent = title
+    const meta = document.createElement('small')
+    meta.style.cssText = 'display:block;color:#9d9da6'
+    meta.textContent = `${tag} · ${sc}`
+    textWrap.append(strong, meta)
+    label.append(cb, textWrap)
+    box.append(label)
+  }
+}
+
+async function init() {
+  const params = readOAuthParams()
+  const errBox = $('entry-error')
+  const summary = $('auth-summary')
+
+  if (!params.client_id || !params.redirect_uri || !params.code_challenge) {
+    summary.textContent = 'Solicitud de autorización incompleta.'
+    errBox.textContent = 'Abre este acceso desde un cliente MCP compatible usando únicamente el enlace MCP de Zafiro.'
+    return
+  }
+
+  let info
+  try {
+    const resp = await fetch(`${OAUTH_BASE}/client-info`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+      signal: AbortSignal.timeout(15000),
+    })
+    info = await resp.json()
+    if (!resp.ok || !info.ok) {
+      throw new Error(info.error_description || 'No se pudo validar la aplicación solicitante.')
+    }
+  } catch (e) {
+    summary.textContent = 'No se pudo validar la solicitud.'
+    errBox.textContent = e.message || 'Error de conexión.'
+    return
+  }
+
+  summary.textContent = 'Revisa qué permisos concederás antes de volver a la aplicación.'
+  $('client-name').textContent = info.client_name
+  $('redirect-origin').textContent = info.redirect_origin
+  $('connection-label').value = String(info.client_name || 'Muse').slice(0, 36)
+  renderScopes(Array.isArray(info.requested_scopes) ? info.requested_scopes : [])
+
+  const hasSession = Boolean(activeOwnerToken())
+  $('owner-pass-wrap').hidden = hasSession
+  $('session-ready').hidden = !hasSession
+  $('auth-details').hidden = false
+
+  $('toggle-pass').onclick = () => {
+    const el = $('owner-pass')
+    el.type = el.type === 'password' ? 'text' : 'password'
+    $('toggle-pass').textContent = el.type === 'password' ? 'Mostrar' : 'Ocultar'
+  }
+
+  const submitDecision = async (approve) => {
+    const approveBtn = $('approve-btn')
+    const denyBtn = $('deny-btn')
+    approveBtn.disabled = true
+    denyBtn.disabled = true
+    errBox.textContent = ''
+    try {
+      if (!approve) {
+        const dest = new URL(params.redirect_uri)
+        if (dest.origin !== info.redirect_origin || (dest.protocol !== 'https:' && !['127.0.0.1', 'localhost', '[::1]'].includes(dest.hostname))) {
+          throw new Error('Destino de retorno no permitido.')
+        }
+        dest.searchParams.set('error', 'access_denied')
+        dest.searchParams.set('error_description', 'Autorización rechazada por el propietario.')
+        if (params.state) dest.searchParams.set('state', params.state)
+        dest.searchParams.set('iss', 'https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/zafiro-oauth')
+        location.assign(dest.toString())
+        return
+      }
+      const token = await authenticateOwnerIfNeeded()
+      const approved_scopes = [...document.querySelectorAll('#scopes-box input[name="scope"]:checked')].map(i => i.value)
+      if (approved_scopes.length === 0) {
+        throw new Error('Selecciona al menos un permiso para autorizar la conexión.')
+      }
+      const resp = await fetch(`${OAUTH_BASE}/consent`, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          ...params,
+          approve: true,
+          approved_scopes,
+          connection_label: $('connection-label').value.trim(),
+        }),
+        signal: AbortSignal.timeout(20000),
+      })
+      const data = await resp.json()
+      if (!resp.ok || !data.ok || !data.redirect_url) {
+        throw new Error(data.error_description || 'No se pudo completar la autorización.')
+      }
+      location.assign(data.redirect_url)
+    } catch (e) {
+      errBox.textContent = e.message || 'Error al autorizar.'
+      approveBtn.disabled = false
+      denyBtn.disabled = false
+    }
+  }
+
+  $('entry-form').onsubmit = (e) => {
+    e.preventDefault()
+    void submitDecision(true)
+  }
+  $('deny-btn').onclick = () => void submitDecision(false)
+}
+
+void init()
