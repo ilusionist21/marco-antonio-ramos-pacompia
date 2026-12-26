@@ -1,5 +1,7 @@
 import { owner, states, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js'
 
+import { chatgptUrl, linkStatus, pair, disconnect, scheduleCatalog } from './conexion.js'
+
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
 const dialog = $('#dialog')
@@ -51,7 +53,8 @@ function warn(message) {
   $('#warning').textContent = message
   $('#warning').hidden = !message
   document.body.classList.toggle('unsaved', !!message)
-  $('.storage').innerHTML = icon(message ? 'info' : 'hard-drive') + (message ? 'Sin guardar' : 'Guardado local')
+  if (message) $('.storage').innerHTML = icon('info') + 'Sin guardar'
+  updateStatus()
 }
 function save() {
   try {
@@ -59,6 +62,7 @@ function save() {
     localStorage.setItem(storageKey, value)
     snapshot = value
     warn('')
+    scheduleCatalog()
   } catch {
     warn('No se pudieron guardar los cambios en el navegador. Descarga una copia en «Datos y copias» antes de salir.')
   }
@@ -317,8 +321,48 @@ function addDialog() {
     </div>`)
   $('#repo').focus()
 }
+function updateStatus() {
+  const button = $('.storage')
+  const status = linkStatus()
+  if (!document.body.classList.contains('unsaved') && status.connected) {
+    button.dataset.action = 'mcp'
+    button.title = status.message || 'Última sincronización del catálogo de IA · ' + status.date
+    const label = status.busy ? 'Sincronizando…' : status.message ? 'IA pendiente' : 'IA al día'
+    button.innerHTML = icon(status.message ? 'info' : 'cloud-check') + label
+  } else {
+    button.dataset.action = 'backup'
+    button.title = 'Datos y copias'
+    if (!document.body.classList.contains('unsaved')) button.innerHTML = icon('hard-drive') + 'Guardado local'
+  }
+  const area = $('#mcp-status')
+  if (!area) return
+  if (!status.connected) {
+    area.innerHTML = `<p>Selecciona el archivo de vinculación del propietario. Al vincular este navegador, sus fichas pasarán al catálogo de IA.</p>
+      <button class="btn primary" data-action="import">${icon('file-up')} Vincular navegador</button>`
+    return
+  }
+  const label = status.conflict ? 'Reemplazar catálogo' : 'Actualizar ahora'
+  area.innerHTML = `<h3>${status.busy ? 'Actualizando…' : 'Navegador vinculado'}</h3>
+    <p>${status.count} fichas enviadas · ${esc(status.date)}</p>
+    ${status.message ? '<p class="error">' + esc(status.message) + '</p>' : ''}
+    <div class="stack">
+      <button class="btn" data-action="publish" ${status.busy ? 'disabled' : ''}>${icon('refresh-cw')}${label}</button>
+      <a class="btn primary" href="${chatgptUrl}" ${external}>Abrir en ChatGPT ${icon('arrow-up-right')}</a>
+    </div>
+    <p>Los cambios de este navegador se envían automáticamente. Los proyectos públicos de GitHub se revisan cada 12 horas.</p>
+    <button class="text" data-action="disconnect" ${status.busy ? 'disabled' : ''}>Desvincular navegador</button>`
+}
+
+function mcpDialog() {
+  compact('Acceso de IA', `<p>ChatGPT y Codex pueden consultar tus proyectos mediante una clave de lectura, incluso con la PC apagada.</p>
+    <p>El catálogo incluye nombre, descripción, estado, lenguaje, visibilidad, enlace y última actividad. Las tareas, las notas y los favoritos se quedan en el navegador.</p>
+    <div class="block" id="mcp-status"></div>`)
+  updateStatus()
+}
+
+window.addEventListener('estado-mcp', updateStatus)
 function backups() {
-  compact('Datos y copias', `<p>Los estados, favoritos, tareas y notas se guardan solo en este navegador. Si borras sus datos o cambias de dispositivo, necesitarás una copia para recuperarlos.</p>
+  compact('Datos y copias', `<p>Los datos del organizador se guardan en este navegador. Descarga una copia antes de borrar sus datos o cambiar de dispositivo. En «Acceso de IA» puedes revisar qué fichas se comparten.</p>
     <div class="stack"><button class="btn primary" data-action="download">${icon('download')}Descargar copia</button>
     <button class="btn" data-action="import">${icon('upload')}Importar archivo</button></div>
     <p>La copia incluye los datos privados. Guárdala en un lugar seguro.</p>
@@ -339,6 +383,12 @@ async function importFile(file) {
   try {
     if (file.size > 6 * 1024 * 1024) throw Error('Elige un archivo JSON de hasta 6 MB.')
     const raw = JSON.parse((await file.text()).replace(/^\uFEFF/, ''))
+    if (raw?.format === 'zafiro-enlace-v1' && $('#mcp-status')) {
+      await pair(raw.key, projects)
+      closeDialog()
+      announce('Catálogo de IA vinculado con ' + projects.length + ' proyectos.')
+      return
+    }
     if (Array.isArray(raw)) {
       const merged = mergeRepos(projects, raw)
       const added = merged.length - projects.length
@@ -472,6 +522,13 @@ document.addEventListener('click', event => {
       }
       break
     case 'add': addDialog(); break
+    case 'mcp': menu(false); mcpDialog(); break
+    case 'publish':
+      if (!linkStatus().conflict || confirm('¿Reemplazar el catálogo de IA con las fichas de este navegador?')) scheduleCatalog(true)
+      break
+    case 'disconnect':
+      if (confirm('¿Detener los envíos desde este navegador? Las IA conservarán acceso al último catálogo enviado.')) disconnect()
+      break
     case 'backup': menu(false); backups(); break
     case 'download': download(); break
     case 'import': $('#file').click(); break
@@ -598,5 +655,7 @@ async function start() {
     } catch { announce('Pulsa «Sincronizar» para cargar tus repositorios públicos.') }
   }
   render()
+  updateStatus()
+  scheduleCatalog()
 }
 start()
