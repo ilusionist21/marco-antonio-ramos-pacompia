@@ -1,4 +1,4 @@
-import {localDateString,formatLocalTime,localInputToIso} from './orchestrator-store.js?v=8'
+import {localDateString,formatLocalTime,localInputToIso} from './orchestrator-store.js?v=9'
 import {cover,projectStatus} from './datos.js?v=8'
 const cloudLangClass={Python:'python',HTML:'html',JavaScript:'javascript',CSS:'css',TypeScript:'typescript'}
 const monthName = (day, options) => {

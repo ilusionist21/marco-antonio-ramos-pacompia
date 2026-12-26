@@ -200,8 +200,9 @@ export function loadPendingOps() {
 export function savePendingOps(ops) {
   try {
     localStorage.setItem(PENDING_KEY, JSON.stringify(ops))
+    return true
   } catch {
-    /* ignore storage quota */
+    return false
   }
 }
 

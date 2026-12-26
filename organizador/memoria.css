@@ -181,7 +181,16 @@ body[data-section=dashboard] main{padding-top:0}
 #statuses .nav[class*="p-state-"]:hover{background:color-mix(in srgb,var(--p-color,var(--st-unknown)) 10%,var(--hover))}
 .kanban-board{display:grid;grid-template-columns:repeat(4,minmax(275px,1fr));gap:14px;overflow-x:auto;padding-bottom:10px}
 .kanban-head[class*="p-state-"] .dot{background:var(--p-color,var(--st-unknown))}
-.kanban-head .p-badge{font-size:13px;padding:3px 9px}
+.kanban-head .p-badge{font-size:13px;padding:3px 9px;margin-left:0;color:var(--p-color,var(--st-unknown))}
+#warning .warning-text{display:flex;align-items:center;gap:9px;min-width:0;flex:1 1 260px;font-size:13.5px;font-weight:550;line-height:1.45;color:var(--text)}
+#warning .warning-text .i{color:var(--accent);width:17px;height:17px;flex:none}
+#warning .warning-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.warning-btn{height:33px;padding:0 11px;font-size:12.5px;gap:6px;border-color:var(--border);background:var(--control);color:var(--text)}
+.warning-btn:hover{border-color:var(--accent);background:var(--card)}
+.warning-btn .i{width:14px;height:14px}
+.dialog-unsaved{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;padding:10px 12px;margin-bottom:14px;border-radius:10px;background:color-mix(in srgb,var(--red) 10%,var(--card));border:1px solid color-mix(in srgb,var(--red) 42%,var(--line));color:var(--text);font-size:13px}
+.dialog-unsaved .i{color:var(--accent);width:16px;height:16px;flex:none}
+.dialog-unsaved span{flex:1 1 160px;min-width:0}
 .kanban-col .identity{padding:12px 14px 10px}
 .kanban-col .metadata{flex-wrap:wrap;gap:4px 8px}
 .kanban-col .metadata .language{white-space:nowrap}
@@ -213,7 +222,8 @@ body[data-section=dashboard] main{padding-top:0}
  z-index:2147483000!important;background:#03050ba8!important;backdrop-filter:blur(4px);padding:16px
 }
 .z-swal-container.z-swal-toast-wrap{
- position:fixed!important;z-index:2147483100!important;padding:16px;pointer-events:none
+ position:fixed!important;z-index:2147483100!important;padding:16px;pointer-events:none;
+ width:auto!important;max-width:min(440px,100dvw)!important;box-sizing:border-box!important
 }
 .z-swal-popup{
  font-family:'DM Sans',system-ui,sans-serif!important;
@@ -247,8 +257,8 @@ body[data-section=dashboard] main{padding-top:0}
 .z-swal-close:hover{color:var(--text)!important}
 .z-swal-toast{
  pointer-events:auto!important;display:flex!important;align-items:center!important;gap:10px!important;
- padding:11px 12px 11px 14px!important;border-radius:13px!important;max-width:min(390px,calc(100dvw - 24px))!important;
- width:max-content!important;margin:0!important;box-sizing:border-box!important
+ padding:11px 12px 11px 14px!important;border-radius:13px!important;max-width:min(408px,calc(100dvw - 32px))!important;
+ width:fit-content!important;margin:0!important;box-sizing:border-box!important
 }
 .z-swal-toast .z-swal-icon{order:1!important;font-size:5.2px!important;margin:0!important;flex:none!important;transform:none!important;border-width:.55em!important}
 .z-swal-toast .z-swal-icon .swal2-icon-content{font-size:2.9em!important;line-height:1!important}
@@ -274,7 +284,7 @@ body[data-section=dashboard] main{padding-top:0}
 #toast[data-tone=error]{border-left:4px solid var(--swal-danger)}
 #toast[data-tone=info]{border-left:4px solid var(--swal-info)}
 @media(max-width:609px){
- .z-swal-container.z-swal-toast-wrap{padding:10px 10px max(12px,env(safe-area-inset-bottom))!important}
+ .z-swal-container.z-swal-toast-wrap{width:100dvw!important;max-width:100dvw!important;padding:10px 10px max(12px,env(safe-area-inset-bottom))!important}
  .z-swal-toast{width:100%!important;max-width:calc(100dvw - 20px)!important}
  .z-swal-modal{padding:18px 18px 20px!important}
  .z-swal-actions .z-swal-btn{flex:1 1 120px}

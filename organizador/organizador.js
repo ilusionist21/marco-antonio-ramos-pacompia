@@ -1,5 +1,5 @@
-import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=9'
-import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=7'
+import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=10'
+import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=8'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
 import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
 
@@ -20,14 +20,14 @@ import {
   loginOwnerSession,
   logoutOwnerSession,
   savePendingOps,
-} from './orchestrator-store.js?v=8'
+} from './orchestrator-store.js?v=9'
 import {
   renderAgendaView,
   renderAICenterView,
   renderNotificationsView,
   renderAutomationsView,
   renderSettingsView,
-} from './control-views.js?v=9'
+} from './control-views.js?v=10'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
@@ -69,6 +69,12 @@ let snapshot = null
 let restore = null
 let editing = null
 let busy = false
+let projectsUnsaved = false
+let pendingOpsUnsaved = false
+let warningMessage = ''
+let unsavedSummary = ''
+const confirmedOpIds = new Set()
+let opSeq = 0
 const mobile = matchMedia('(max-width: 850px)')
 const esc = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
@@ -97,22 +103,57 @@ const sortByName = (a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: '
 function announce(message, tone) {
   void notify({ text: message, tone })
 }
-function warn(message) {
-  $('#warning').textContent = message
-  $('#warning').hidden = !message
-  document.body.classList.toggle('unsaved', !!message)
-  if (message) $('.storage').innerHTML = icon('info') + 'Sin guardar'
+function renderWarning() {
+  const el = $('#warning')
+  const msg = warningMessage || (projectsUnsaved
+    ? (unsavedSummary || 'No se pudieron guardar los cambios en el navegador.') + ' Tus cambios siguen en memoria en esta pestaña.'
+    : pendingOpsUnsaved
+      ? (unsavedSummary || 'No se pudo guardar la cola de operaciones sin conexión en el navegador.') + ' Siguen en memoria en esta pestaña.'
+      : '')
+  el.hidden = !msg
+  if (!msg) {
+    el.replaceChildren()
+  } else {
+    const actions = []
+    if (projectsUnsaved || pendingOpsUnsaved) {
+      actions.push(`<button type="button" class="btn warning-btn" data-action="retry-save">${icon('refresh-cw')}Reintentar guardado</button>`)
+    }
+    if (projectsUnsaved) {
+      actions.push(`<button type="button" class="btn warning-btn" data-action="download">${icon('download')}Descargar copia</button>`)
+    }
+    if (pendingOpsUnsaved) {
+      actions.push(`<button type="button" class="btn warning-btn" data-action="download-pending">${icon('download')}Descargar pendientes</button>`)
+    }
+    el.innerHTML = `<span class="warning-text">${icon('info')}<span>${esc(msg)}</span></span>${actions.length ? `<div class="warning-actions">${actions.join('')}</div>` : ''}`
+  }
+  const unsaved = !!msg
+  document.body.classList.toggle('unsaved', unsaved)
+  if (unsaved) $('.storage').innerHTML = icon('info') + 'Sin guardar'
   updateStatus()
 }
-function save() {
+function warn(message) {
+  warningMessage = message || ''
+  renderWarning()
+}
+function save({ reason = '', schedule = true } = {}) {
   try {
     const value = serialize(projects)
     localStorage.setItem(storageKey, value)
     snapshot = value
-    warn('')
-    scheduleCatalog()
+    projectsUnsaved = false
+    if (!pendingOpsUnsaved) unsavedSummary = ''
+    warningMessage = ''
+    renderWarning()
+    if (schedule) scheduleCatalog()
+    return true
   } catch {
-    warn('No se pudieron guardar los cambios en el navegador. Descarga una copia en «Datos y copias» antes de salir.')
+    projectsUnsaved = true
+    unsavedSummary = reason
+      ? `No se pudo guardar ${reason} en el navegador.`
+      : 'No se pudieron guardar los cambios en el navegador.'
+    warningMessage = ''
+    renderWarning()
+    return false
   }
 }
 function theme(light) {
@@ -237,7 +278,7 @@ function renderKanban(visible) {
   return `<div class="kanban-board">${Object.entries(states).map(([key, label]) => {
     const col = visible.filter(p => p.state === key)
     return `<section class="kanban-col">
-      <header class="kanban-head p-state-${key}"><span class="p-badge p-state-${key}"><i class="dot"></i>${esc(label)}</span><span>${col.length}</span></header>
+      <header class="kanban-head p-state-${key}"><span class="p-badge p-state-${key}"><i class="dot"></i>${esc(label)}</span><span class="kanban-count">${col.length}</span></header>
       ${col.map(card).join('') || '<p class="muted">Sin proyectos</p>'}
     </section>`
   }).join('')}</div>`
@@ -408,9 +449,13 @@ function details(p, focus) {
   const draftDescription = same && !$('#describe').hidden ? $('#describe textarea').value : null
   const drafts = same ? [$('#tasks input').value, $('#notes textarea').value] : ['', '']
   selected = p
+  const unsavedBar = projectsUnsaved
+    ? `<div class="dialog-unsaved" role="alert">${icon('info')}<span>Sin guardar en este navegador.</span><button type="button" class="btn warning-btn" data-action="retry-save">${icon('refresh-cw')}Reintentar</button><button type="button" class="btn warning-btn" data-action="download">${icon('download')}Copia</button></div>`
+    : ''
   showDialog(`<div data-id="${p.id}">
     <div class="cover"><img alt="" src="recursos/paisaje-${cover(p)}.webp">${favorite(p)}${button('close', 'x', 'Cerrar')}</div>
     <div class="body">
+      ${unsavedBar}
       <h2 id="dialog-title">${p.name}</h2>
       ${summaryEditor(p)}
       <div class="detail-meta">${stateSelect(p)}
@@ -514,6 +559,20 @@ function download() {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1500)
 }
+function downloadPendingOps() {
+  const ops = currentPendingOps()
+  const payload = {
+    format: 'zafiro-pending-ops-v1',
+    exported_at: new Date().toISOString(),
+    pending_ops: ops,
+  }
+  const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'operaciones-pendientes-' + new Date().toISOString().slice(0, 10) + '.json'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1500)
+}
 async function importFile(file) {
   if (!file) return
   try {
@@ -529,10 +588,11 @@ async function importFile(file) {
       const merged = mergeRepos(projects, raw)
       const added = merged.length - projects.length
       projects = merged
-      save()
+      const saved = save({ reason: 'la lista importada' })
       closeDialog()
       switchView('all')
-      announce(`Lista importada. Proyectos añadidos: ${added}.`)
+      if (saved) announce(`Lista importada. Proyectos añadidos: ${added}.`, 'success')
+      else announce(`Lista cargada en memoria (${added} añadidos), pero no se pudo guardar en este navegador. Reintenta o descarga una copia antes de salir.`, 'error')
     } else {
       restore = readBackup(raw)
       compact('Restaurar copia', `<p>Se reemplazarán los datos de este navegador por los ${restore.length} proyectos de la copia, incluidas sus tareas y notas.</p>
@@ -555,9 +615,10 @@ async function sync() {
       const old = findProject(item.id)
       return old ? Object.assign(old, item) : item
     })
-    save()
+    const saved = save({ reason: 'la sincronización de GitHub' })
     render()
-    announce(`GitHub actualizado. Repositorios públicos: ${incoming.length}.`)
+    if (saved) announce(`GitHub actualizado. Repositorios públicos: ${incoming.length}.`, 'success')
+    else announce(`Se consultaron ${incoming.length} repositorios públicos, pero no se pudieron guardar en este navegador. Reintenta o descarga una copia.`, 'warning')
   } catch {
     announce('No se pudo acceder a GitHub. Se conservan tus datos. Inténtalo más tarde.')
   } finally {
@@ -576,10 +637,11 @@ function menu(open) {
   $('#sidebar').inert = small ? !enabled : enabled
   if (small && enabled) $('.brand button').focus()
 }
-function refreshProject(p, focus) {
-  save()
+function refreshProject(p, focus, reason = '') {
+  const saved = save({ reason })
   render()
   if (p === selected) details(p, focus)
+  return saved
 }
 async function editItem(p, row, remove) {
   const { kind, index } = row.dataset
@@ -600,8 +662,9 @@ async function editItem(p, row, remove) {
     if (currentIdx === -1) return
     list.splice(currentIdx, 1)
     if (editing?.kind === kind) editing = null
-    refreshProject(p)
-    announce(kind === 'tasks' ? 'Tarea eliminada (local).' : 'Nota eliminada (local).', 'success')
+    const saved = refreshProject(p, undefined, kind === 'tasks' ? 'la eliminación de la tarea' : 'la eliminación de la nota')
+    if (saved) announce(kind === 'tasks' ? 'Tarea eliminada (local).' : 'Nota eliminada (local).', 'success')
+    else announce(kind === 'tasks' ? 'La tarea se quitó solo en memoria: no se pudo guardar. Reintenta o descarga una copia.' : 'La nota se quitó solo en memoria: no se pudo guardar. Reintenta o descarga una copia.', 'error')
   } else {
     editing = { kind, index: idx }
     details(p, kind)
@@ -642,10 +705,12 @@ document.addEventListener('click', async event => {
       break
     case 'filters': showFilters($('#filter-fields').hidden); break
     case 'clear': resetFilters(); render(); break
-    case 'star':
+    case 'star': {
       p.star = !p.star
-      refreshProject(p)
+      const saved = refreshProject(p, undefined, 'el cambio de favorito')
+      if (!saved) announce('No se pudo guardar el cambio de favorito en este navegador. Reintenta o descarga una copia.', 'error')
       break
+    }
     case 'open': details(p); break
     case 'describe':
       el.hidden = true
@@ -675,9 +740,10 @@ document.addEventListener('click', async event => {
       projects = projects.filter(item => item !== p)
       closeDialog()
       resetFilters()
-      save()
+      const saved = save({ reason: 'la eliminación de la ficha local' })
       render()
-      announce('Ficha local quitada.', 'success')
+      if (saved) announce('Ficha local quitada.', 'success')
+      else announce('La ficha se quitó solo en memoria: no se pudo guardar. Reintenta o descarga una copia antes de salir.', 'error')
       break
     }
     case 'add': addDialog(); break
@@ -712,14 +778,56 @@ document.addEventListener('click', async event => {
     }
     case 'backup': menu(false); backups(); break
     case 'download': download(); break
+    case 'download-pending': downloadPendingOps(); break
+    case 'retry-save': {
+      let okProjects = true
+      let okQueue = true
+      if (projectsUnsaved) {
+        if (selected && dialog.open && $('#describe') && !$('#describe').hidden) {
+          selected.description = $('#describe textarea').value.trim()
+        }
+        okProjects = save({ reason: 'los cambios pendientes' })
+      }
+      if (pendingOpsUnsaved) {
+        const ops = currentPendingOps()
+        okQueue = savePendingOps(ops)
+        if (okQueue) {
+          pendingOpsUnsaved = false
+          if (!projectsUnsaved) {
+            unsavedSummary = ''
+            warningMessage = ''
+          }
+          renderWarning()
+        } else {
+          unsavedSummary = 'No se pudo guardar la cola de operaciones sin conexión en el navegador.'
+          renderWarning()
+        }
+      }
+      render()
+      if (selected && dialog.open && $('#tasks')) {
+        if (okProjects && $('#describe') && !$('#describe').hidden) {
+          $('.about').outerHTML = summaryEditor(selected)
+        }
+        details(selected)
+      }
+      if (okProjects && okQueue) {
+        announce('Cambios guardados en este navegador.', 'success')
+      } else {
+        announce('El navegador sigue sin poder guardar los cambios. Libera espacio o descarga una copia antes de salir.', 'error')
+      }
+      break
+    }
     case 'import': $('#file').click(); break
-    case 'restore':
+    case 'restore': {
+      if (!restore) break
       projects = restore
-      save()
+      const saved = save({ reason: 'la copia restaurada' })
       closeDialog()
       switchView('all')
-      announce('Copia restaurada.', 'success')
+      if (saved) announce('Copia restaurada.', 'success')
+      else announce('No se pudo guardar la copia restaurada en este navegador. Reintenta o descarga una copia antes de salir.', 'error')
       break
+    }
   }
 })
 document.addEventListener('change', event => {
@@ -732,14 +840,17 @@ document.addEventListener('change', event => {
     if (p && Object.hasOwn(states, el.value)) {
       p.state = el.value
       el.closest('label').outerHTML = stateSelect(p)
-      save()
+      const saved = save({ reason: `el estado «${projectStatus(p.state).label}»` })
       render()
-      announce(`Estado actualizado a ${projectStatus(p.state).label} (local).`, 'success')
+      if (selected === p && dialog.open && $('#tasks')) details(p)
+      if (saved) announce(`Estado actualizado a ${projectStatus(p.state).label} (local).`, 'success')
+      else announce(`No se pudo guardar el estado «${projectStatus(p.state).label}» en este navegador. Sigue «Sin guardar».`, 'error')
     }
   } else if (el.hasAttribute('data-check')) {
     const p = findProject(el.closest('[data-id]').dataset.id)
     p.tasks[el.dataset.check].done = el.checked
-    refreshProject(p)
+    const saved = refreshProject(p, undefined, 'el estado de la tarea')
+    if (!saved) announce('No se pudo guardar el cambio de la tarea en este navegador. Reintenta o descarga una copia.', 'error')
   } else if (el.matches('#filter-fields select, #sort')) render()
 })
 dialog.addEventListener('submit', event => {
@@ -748,10 +859,16 @@ dialog.addEventListener('submit', event => {
   if (form.id.startsWith('orch-') || form.id.startsWith('personal-')) return
   if (form.id === 'describe') {
     selected.description = form.elements.description.value.trim()
-    $('.about').outerHTML = summaryEditor(selected)
-    save()
+    const saved = save({ reason: 'la descripción' })
     render()
-    announce('Cambios guardados (local).', 'success')
+    if (saved) {
+      $('.about').outerHTML = summaryEditor(selected)
+      details(selected)
+      announce('Cambios guardados (local).', 'success')
+    } else {
+      details(selected)
+      announce('No se pudo guardar la descripción en este navegador. Tu borrador sigue aquí.', 'error')
+    }
     return
   }
   if (form.id === 'manual') {
@@ -761,10 +878,12 @@ dialog.addEventListener('submit', event => {
       projects = mergeRepos(projects, [{
         id: -Date.now(), full_name: owner + '/' + name, private: $('#private').checked
       }])
-      save()
+      const added = projects.find(p => fold(p.name) === fold(name)) || projects.at(-1)
+      const saved = save({ reason: 'el repositorio añadido' })
       closeDialog()
       switchView('all')
-      details(projects.at(-1))
+      details(added)
+      if (!saved) announce('El repositorio se añadió solo en memoria: no se pudo guardar en este navegador. Reintenta o descarga una copia.', 'error')
     } catch (err) { errorInDialog(err.message) }
     return
   }
@@ -775,12 +894,28 @@ dialog.addEventListener('submit', event => {
     field.focus()
     return
   }
-  if (editing?.kind === kind) {
+  const wasEdit = editing?.kind === kind
+  if (wasEdit) {
     selected[kind][editing.index].text = text
     editing = null
   } else selected[kind].push({ text, done: false })
   field.value = ''
-  refreshProject(selected, kind)
+  const saved = refreshProject(selected, kind, wasEdit ? (kind === 'tasks' ? 'la edición de la tarea' : 'la edición de la nota') : (kind === 'tasks' ? 'la nueva tarea' : 'la nueva nota'))
+  if (saved) {
+    announce(
+      wasEdit
+        ? (kind === 'tasks' ? 'Tarea actualizada (local).' : 'Nota actualizada (local).')
+        : (kind === 'tasks' ? 'Tarea añadida (local).' : 'Nota añadida (local).'),
+      'success'
+    )
+  } else {
+    announce(
+      kind === 'tasks'
+        ? 'La tarea quedó solo en memoria: no se pudo guardar. Reintenta o descarga una copia.'
+        : 'La nota quedó solo en memoria: no se pudo guardar. Reintenta o descarga una copia.',
+      'error'
+    )
+  }
 })
 dialog.addEventListener('cancel', event => {
   event.preventDefault()
@@ -844,7 +979,8 @@ async function start() {
     try {
       const response = await fetch('recursos/publicos.json')
       projects = mergeRepos([], await response.json())
-      save()
+      const saved = save({ reason: 'la lista inicial de repositorios' })
+      if (!saved) announce('Se cargaron repositorios públicos en memoria, pero no se pudieron guardar en este navegador.', 'warning')
     } catch { announce('Pulsa «Sincronizar» para cargar tus repositorios públicos.') }
   }
   render()
@@ -857,12 +993,38 @@ async function start() {
 start()
 
 // ===== ZAFIRO ORCHESTRATOR CLOUD-SYNCED INTERACTIONS =====
+function currentPendingOps() {
+  const stored = loadPendingOps()
+  const inMem = Array.isArray(orchState.pending_ops) ? orchState.pending_ops : []
+  const seen = new Set()
+  const merged = []
+  for (const op of [...stored, ...inMem]) {
+    const key = op?.id
+    if (key && confirmedOpIds.has(key)) continue
+    if (key && seen.has(key)) continue
+    if (key) seen.add(key)
+    merged.push(op)
+  }
+  return merged
+}
+
 function queuePendingOp(path, method, body, summary, errorMsg) {
-  const ops = loadPendingOps()
-  ops.push({ id: 'op-' + Date.now(), path, method, body, summary, error: errorMsg, created_at: new Date().toISOString() })
-  savePendingOps(ops)
+  const ops = currentPendingOps()
+  const id = typeof crypto?.randomUUID === 'function' ? 'op-' + crypto.randomUUID() : 'op-' + Date.now() + '-' + (++opSeq)
+  ops.push({ id, path, method, body, summary, error: errorMsg, created_at: new Date().toISOString() })
+  const persisted = savePendingOps(ops)
   orchState.pending_ops = ops
+  pendingOpsUnsaved = !persisted
+  if (!persisted) {
+    unsavedSummary = 'Sin conexión y sin espacio local para guardar la operación pendiente.'
+    warningMessage = ''
+  } else if (!projectsUnsaved) {
+    unsavedSummary = ''
+    warningMessage = ''
+  }
+  renderWarning()
   render()
+  return persisted
 }
 
 async function refreshCloud(showToast = false) {
@@ -878,7 +1040,7 @@ async function refreshCloud(showToast = false) {
     return false
   }
   if (!hasActiveOwnerSession()) return false
-  orchState = applyCloudOverview(res.data, loadPendingOps())
+  orchState = applyCloudOverview(res.data, currentPendingOps())
   render()
   if (showToast) announce('Estado actualizado desde Supabase.')
   return true
@@ -888,12 +1050,17 @@ async function mutateCloud(path, { method = 'POST', body, summary, successMsg })
   try {
     const data = await apiRequest(path, { method, body })
     await refreshCloud()
-    if (successMsg) announce(successMsg)
+    if (successMsg) announce(successMsg, 'success')
     return { ok: true, data }
   } catch (err) {
     if (err.isOffline) {
-      queuePendingOp(path, method, body, summary, err.message)
-      announce('Sin conexión: la operación quedó pendiente en este navegador.', 'warning')
+      const persisted = queuePendingOp(path, method, body, summary, err.message)
+      if (persisted) {
+        announce('Sin conexión: la operación quedó pendiente en este navegador.', 'warning')
+      } else {
+        announce('Sin conexión y sin espacio local: el cambio NO quedó guardado. Reintenta o descarga pendientes antes de salir.', 'error')
+      }
+      return { ok: false, error: err.message, offline: true, persisted }
     } else if (err.code === 'SESSION_EXPIRED' || err.code === 'UNAUTHENTICATED') {
       orchState = loadOrchestratorState()
       render()
@@ -906,22 +1073,48 @@ async function mutateCloud(path, { method = 'POST', body, summary, successMsg })
 }
 
 async function retryPendingOps() {
-  const ops = loadPendingOps()
+  const ops = currentPendingOps()
   if (!ops.length) return
   const remaining = []
   let okCount = 0
+  let skippedConfirmed = 0
   for (const op of ops) {
+    if (op?.id && confirmedOpIds.has(op.id)) {
+      skippedConfirmed += 1
+      continue
+    }
     try {
       await apiRequest(op.path, { method: op.method, body: op.body })
+      if (op?.id) confirmedOpIds.add(op.id)
       okCount += 1
     } catch (err) {
       remaining.push({ ...op, error: err.message })
     }
   }
-  savePendingOps(remaining)
+  const queueSaved = savePendingOps(remaining)
   orchState.pending_ops = remaining
+  pendingOpsUnsaved = !queueSaved
+  if (!queueSaved) {
+    unsavedSummary = okCount > 0 || skippedConfirmed > 0
+      ? 'El servidor confirmó la operación, pero no se pudo actualizar la cola local. No se reenviará en esta pestaña.'
+      : 'No se pudo actualizar la cola local de operaciones pendientes.'
+    warningMessage = ''
+  } else if (!projectsUnsaved) {
+    unsavedSummary = ''
+    warningMessage = ''
+  }
+  renderWarning()
   await refreshCloud()
-  announce(`Reintento completado: ${okCount} confirmada(s), ${remaining.length} pendiente(s).`)
+  if (!queueSaved) {
+    announce(
+      okCount > 0
+        ? `Servidor confirmó ${okCount} operación(es), pero no se pudo actualizar la cola local. No se reenviará en esta pestaña.`
+        : `No se pudo actualizar la cola local (${remaining.length} pendiente(s)).`,
+      'warning'
+    )
+  } else {
+    announce(`Reintento completado: ${okCount} confirmada(s), ${remaining.length} pendiente(s).`, remaining.length ? 'warning' : 'success')
+  }
 }
 
 document.addEventListener('click', async event => {
@@ -1326,7 +1519,7 @@ document.addEventListener('drop', async event => {
 })
 
 window.addEventListener('online', () => {
-  if (hasActiveOwnerSession() && loadPendingOps().length) retryPendingOps()
+  if (hasActiveOwnerSession() && currentPendingOps().length) retryPendingOps()
 })
 
 wirePersonal({context:currentContext,render,compact,closeDialog,mutateCloud,announce,errorInDialog,switchSection,refreshCloud})

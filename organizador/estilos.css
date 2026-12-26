@@ -272,7 +272,7 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--primary);cursor:p
   padding:13px 18px;border-radius:11px;width:max-content;max-width:90%;text-align:center;
   font-size:14px;font-weight:550;box-shadow:0 4px 20px #0002;
 }
-#warning{padding:12px;background:var(--hover);border-radius:10px;color:var(--red);margin-bottom:18px}
+#warning{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 14px;padding:12px 14px;background:var(--hover);border:1px solid color-mix(in srgb,var(--red) 45%,var(--line));border-radius:10px;color:var(--red);margin-bottom:18px}
 #shade{position:fixed;inset:0;z-index:4}
 
 @media(min-width:851px){
@@ -426,7 +426,7 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--primary);cursor:p
 .kanban-board{display:grid;grid-template-columns:repeat(4,minmax(240px,1fr));gap:16px;overflow-x:auto;padding-bottom:8px}
 .kanban-col{background:var(--side);border:1px solid var(--line);border-radius:15px;padding:14px;display:grid;gap:12px;align-content:start}
 .kanban-head{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14.5px}
-.kanban-head span{margin-left:auto;color:var(--soft);font-size:13px}
+.kanban-head > .kanban-count{margin-left:auto;color:var(--soft);font-size:13px;font-variant-numeric:tabular-nums}
 .progress-wrap{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:var(--sub)}
 .progress-track{flex:1;height:6px;background:var(--hover);border-radius:999px;overflow:hidden}
 .progress-fill{height:100%;background:var(--primary);border-radius:999px}
