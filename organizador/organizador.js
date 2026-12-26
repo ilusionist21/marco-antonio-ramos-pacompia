@@ -26,7 +26,7 @@ import {
   renderNotificationsView,
   renderAutomationsView,
   renderSettingsView,
-} from './control-views.js?v=6'
+} from './control-views.js?v=7'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)

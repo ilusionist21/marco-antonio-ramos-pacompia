@@ -139,11 +139,15 @@ export function renderAgendaView({ state, projects, agendaMode = 'monthly', esc,
       <article class="orch-card">
         <div class="card-head"><h3>${icon('clock-3')}Recordatorios (${state.reminders.length})</h3><button class="text" data-orch="new-reminder" ${disabledAttr}>+ Añadir</button></div>
         <div class="mini-list">
-          ${state.reminders.map(r => `
+          ${state.reminders.map(r => {
+            const stLabel = { pending: 'Pendiente', processing: 'Enviando', sent: 'Enviado', delivered: 'Entregado', failed: 'Error', cancelled: 'Cancelado' }[r.status] || r.status
+            const dotCls = r.status === 'delivered' || r.status === 'sent' ? 'done' : r.status === 'failed' ? 'error' : 'active'
+            return `
             <div class="mini-item">
-              <span class="dot ${r.status === 'sent' ? 'done' : 'active'}"></span>
-              <div><strong>${esc(r.title)}</strong><small>${esc(formatLocalDateTime(r.remind_at, tz))} · ${esc(r.status)}</small></div>
-            </div>`).join('') || `<p class="muted">${state.loaded_from_cloud ? 'Sin recordatorios registrados.' : 'Inicia sesión para ver tus recordatorios.'}</p>`}
+              <span class="dot ${dotCls}"></span>
+              <div><strong>${esc(r.title)}</strong><small>${esc(formatLocalDateTime(r.remind_at, tz))} · ${esc(stLabel)}${r.channel ? ' · ' + esc(r.channel) : ''}${r.last_error ? ' · ' + esc(r.last_error) : ''}</small></div>
+            </div>`
+          }).join('') || `<p class="muted">${state.loaded_from_cloud ? 'Sin recordatorios registrados.' : 'Inicia sesión para ver tus recordatorios.'}</p>`}
         </div>
       </article>
 
