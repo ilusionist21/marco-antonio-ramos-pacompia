@@ -1,3 +1,4 @@
+import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=6'
 import { owner, states, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js'
 
 import { chatgptUrl, linkStatus, pair, disconnect, scheduleCatalog } from './conexion.js'
@@ -17,35 +18,36 @@ import {
   loginOwnerSession,
   logoutOwnerSession,
   savePendingOps,
-} from './orchestrator-store.js'
+} from './orchestrator-store.js?v=6'
 import {
-  renderDashboardView,
   renderAgendaView,
   renderAICenterView,
-  renderMemoryView,
   renderNotificationsView,
   renderAutomationsView,
   renderSettingsView,
-} from './control-views.js'
+} from './control-views.js?v=6'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
 const dialog = $('#dialog')
 const search = $('#search')
 const orchSections = {
-  dashboard: ['Inicio', 'panels-top-left', 'Resumen general de tu asistente, agenda y siete inteligencias artificiales.'],
-  agenda: ['Agenda', 'clock-3', 'Calendario inteligente, bloques de trabajo y detección de conflictos.'],
-  'ai-center': ['Centro de IA', 'layers-3', 'Estado de los 7 roles lógicos, proveedores gratuitos y sincronización MCP.'],
-  memory: ['Memoria central', 'book-marked', 'Contexto compartido, decisiones técnicas y resúmenes entre plataformas.'],
-  notifications: ['Notificaciones', 'info', 'Novedades de GitHub, recordatorios, conflictos y alertas de cuota.'],
+  dashboard: ['Inicio', 'home', 'Tu día en Zafiro.'],
+  agenda: ['Agenda', 'calendar', 'Explora tus actividades, compromisos y fechas de entrega.'],
+  todo: ['Mis tareas', 'square-check-big', 'Tus pendientes personales y de proyectos, compartidos por MCP.'],
+  memory: ['Memoria', 'brain', 'Lo que has guardado, decidido y aprendido.'],
+  who: ['Quién soy', 'person', 'El contexto personal que tus asistentes pueden consultar.'],
+  library: ['Mis proyectos', 'folders', 'Catálogo de GitHub compartido con tus asistentes.'],
+  'ai-center': ['Centro de IA', 'layers-3', 'Roles y proveedores conectados a tu memoria.'],
+  notifications: ['Notificaciones', 'bell', 'Novedades de GitHub, recordatorios, conflictos y alertas de cuota.'],
   automations: ['Automatizaciones', 'circle-play', 'Reglas automáticas CUANDO/ENTONCES y trabajos programados en la nube.'],
   settings: ['Configuración', 'settings-2', 'Perfil, zona horaria, modo de autonomía, integraciones y respaldo.'],
 }
 const views = {
-  all: ['Proyectos', 'layout-grid'],
+  all: ['Repositorios', 'layout-grid'],
   stars: ['Favoritos', 'star'],
-  tasks: ['Tareas', 'square-check-big'],
-  notes: ['Notas', 'notebook-text']
+  tasks: ['Tareas locales', 'square-check-big'],
+  notes: ['Notas locales', 'notebook-text']
 }
 const subtitles = {
   all: 'Organiza tus repositorios de GitHub con estados, avance, tareas y notas.',
@@ -56,7 +58,7 @@ const subtitles = {
 let projects = []
 let orchState = loadOrchestratorState()
 let section = 'dashboard'
-let agendaMode = 'daily'
+let agendaMode = 'monthly'
 let view = 'all'
 let mode = 'grid'
 let selected = null
@@ -69,7 +71,16 @@ const mobile = matchMedia('(max-width: 850px)')
 const esc = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-const icon = name => `<svg class="i" aria-hidden="true"><use href="recursos/iconos.svg#${name}"/></svg>`
+const marks = {
+ home:'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z',
+ person:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2',
+ calendar:'M4 5h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM3 10h18M8 3v4m8-4v4m-9 7h1m3 0h1m3 0h1m-9 3h1m3 0h1',
+ brain:'M12 6a3 3 0 0 0-6 0v1a4 4 0 0 0-2 6 4 4 0 0 0 2 6 3 3 0 0 0 6-1ZM12 6a3 3 0 0 1 6 0v1a4 4 0 0 1 2 6 4 4 0 0 1-2 6 3 3 0 0 1-6-1ZM6 7l2 2m10-2-2 2M4 13h2m14 0h-2m-6-1-3 3m3-3 3 3',
+ bell:'M18 9A6 6 0 0 0 6 9c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',
+ activity:'M2 12h5l3-8 4 16 3-8h5',
+ 'chevron-left':'m15 6-6 6 6 6'
+}
+const icon = name => Object.hasOwn(marks,name) ? `<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="${marks[name]}"/></svg>` : `<svg class="i" aria-hidden="true"><use href="recursos/iconos.svg#${name}"/></svg>`
 const button = (action, image, label, extra = '') => `<button class="icon" data-action="${action}" aria-label="${esc(label)}" title="${esc(label)}" ${extra}>${icon(image)}</button>`
 const option = (value, text, active) => `<option value="${esc(value)}" ${active === value ? 'selected' : ''}>${esc(text)}</option>`
 const stateOptions = current => Object.entries(states).map(([key, text]) => option(key, text, current)).join('')
@@ -133,7 +144,10 @@ function nav() {
     notifications: unread || '',
     'ai-center': `${onlineAI}/${orchState.providers.length}`,
   }
-  $('#orch-nav').innerHTML = Object.entries(orchSections).map(([key, [title, image]]) =>
+  orchCounts.todo=orchState.loaded_from_cloud ? orchState.tasks.filter(t=>!['done','cancelled'].includes(t.status)).length : ''
+  if (!orchState.loaded_from_cloud) orchCounts['ai-center']=''
+  const system = new Set(['ai-center','notifications','automations','settings'])
+  for (const keyNav of ['orch-nav','system-nav']) $('#'+keyNav).innerHTML = Object.entries(orchSections).filter(([k])=>k!=='library'&&system.has(k)===(keyNav==='system-nav')).map(([key, [title, image]]) =>
     `<button class="nav" data-orch="go" data-target="${key}" aria-current="${section === key ? 'page' : 'false'}">
     ${icon(image)}${title}${orchCounts[key] ? `<span>${orchCounts[key]}</span>` : ''}</button>`).join('')
   const counts = {
@@ -145,6 +159,10 @@ function nav() {
   $('#views').innerHTML = Object.entries(views).map(([key, [title, image]]) =>
     `<button class="nav" data-action="view" data-view="${key}" aria-current="${section === 'projects' && key === view ? 'page' : 'false'}">
     ${icon(image)}${title}<span>${counts[key]}</span></button>`).join('')
+  if (orchState.loaded_from_cloud) {
+    $('#views').querySelector('[data-view=all]').innerHTML=icon('layout-grid')+'Fichas locales<span>'+projects.length+'</span>'
+    $('#views').insertAdjacentHTML('afterbegin',`<button class="nav" data-orch="go" data-target="library" aria-current="${section==='library'?'page':'false'}">${icon('folders')}Mis proyectos<span>${orchState.catalog.length}</span></button>`)
+  }
   $('#statuses').innerHTML = Object.entries(states).map(([key, text]) =>
     `<button class="nav ${key}" data-action="status" data-state="${key}" aria-pressed="${section === 'projects' && $('#state').value === key}">
     <i class="dot"></i>${text}<span>${projects.filter(p => p.state === key).length}</span></button>`).join('')
@@ -166,7 +184,7 @@ function card(p) {
   const total = p.tasks.length
   const prog = computeProjectProgress(p)
   const progHtml = `<div class="progress-wrap" title="Avance basado en tareas verificables">
-    <div class="progress-track"><div class="progress-fill" style="width:${prog.pct ?? 0}%"></div></div>
+    <progress class="progress-track" max="100" value="${prog.pct ?? 0}"></progress>
     <span>${esc(prog.label)}</span>
   </div>`
   return `<article class="project" data-id="${p.id}">
@@ -223,7 +241,19 @@ function renderKanban(visible) {
     </section>`
   }).join('')}</div>`
 }
+function currentContext(){return {projects,state:orchState,agendaMode,esc,icon,age}}
 function render() {
+  document.body.dataset.section=section
+  const account=$('#account')
+  const logged=orchState.loaded_from_cloud
+  account.dataset.orch=logged?'owner-logout':'owner-login'
+  account.innerHTML=logged?icon('lock')+'Cerrar sesión':icon('key-round')+'Iniciar sesión'
+  $('#cloud-refresh').hidden=!logged
+  $('.heading').hidden=section==='dashboard'
+  $('#main-logo').hidden=false
+  $('.heading .actions').hidden=section!=='projects'
+  $('.storage').hidden=section!=='projects'
+  $('.only-projects').hidden=section!=='projects'
   nav()
   const isProjects = section === 'projects'
   $('.tools').hidden = !isProjects
@@ -237,18 +267,21 @@ function render() {
     $('#section').textContent = secTitle
     $('#total').textContent = section === 'dashboard' ? projects.length : section === 'notifications' ? orchState.notifications.length : ''
     $('#total').hidden = !$('#total').textContent
-    document.title = secTitle + ' · Zafiro Orchestrator'
-    const ctx = { projects, state: orchState, agendaMode, esc, icon, age }
+    document.title = secTitle + ' · Zafiro'
+    const ctx = currentContext()
     const viewsMap = {
-      dashboard: renderDashboardView,
+      dashboard: home,
+      who: identity,
+      library: cloudProjects,
+      todo: personalTasks,
       agenda: renderAgendaView,
       'ai-center': renderAICenterView,
-      memory: renderMemoryView,
+      memory: remember,
       notifications: renderNotificationsView,
       automations: renderAutomationsView,
       settings: renderSettingsView,
     }
-    $('#orch-panel').innerHTML = (viewsMap[section] || renderDashboardView)(ctx)
+    $('#orch-panel').innerHTML = (viewsMap[section] || home)(ctx)
     return
   }
   $('#total').hidden = false
@@ -261,7 +294,7 @@ function render() {
   $('#language').innerHTML = option('', 'Todos') + langSet.map(lang => option(lang, lang, language)).join('')
   $('#title').textContent = views[view][0]
   $('#subtitle').textContent = subtitles[view]
-  document.title = views[view][0] + ' · Zafiro Orchestrator'
+  document.title = views[view][0] + ' · Zafiro'
   search.placeholder = 'Buscar ' + (view === 'all' ? 'proyectos' : views[view][0].toLowerCase()) + '…'
   $('.modes').hidden = kind
   $('#filters').classList.toggle('filtered', filtered)
@@ -435,7 +468,7 @@ function updateStatus() {
   const area = $('#mcp-status')
   if (!area) return
   if (!status.connected) {
-    area.innerHTML = `<p>Selecciona el archivo de vinculación del propietario. Al vincular este navegador, sus fichas pasarán al catálogo de IA.</p>
+    area.innerHTML = `<p>Si quieres enviar también tus fichas locales, selecciona vincular-organizador.json.</p>
       <button class="btn primary" data-action="import">${icon('file-up')} Vincular navegador</button>`
     return
   }
@@ -452,8 +485,8 @@ function updateStatus() {
 }
 
 function mcpDialog() {
-  compact('Acceso de IA', `<p>ChatGPT y Codex pueden consultar tus proyectos mediante una clave de lectura, incluso con la PC apagada.</p>
-    <p>El catálogo incluye nombre, descripción, estado, lenguaje, visibilidad, enlace y última actividad. Las tareas, las notas y los favoritos se quedan en el navegador.</p>
+  compact('Acceso de IA', `<p>Zafiro comparte tu perfil, actividades, tareas y recuerdos con tus clientes MCP autorizados.</p>
+    <p>Las tareas personales y los recuerdos se guardan en tu espacio privado. Las notas y listas locales de los repositorios siguen en este navegador. El vínculo del catálogo es independiente de tu inicio de sesión.</p>
     <div class="block" id="mcp-status"></div>`)
   updateStatus()
 }
@@ -662,6 +695,7 @@ document.addEventListener('change', event => {
 dialog.addEventListener('submit', event => {
   event.preventDefault()
   const form = event.target
+  if (form.id.startsWith('orch-') || form.id.startsWith('personal-')) return
   if (form.id === 'describe') {
     selected.description = form.elements.description.value.trim()
     $('.about').outerHTML = summaryEditor(selected)
@@ -714,7 +748,7 @@ mobile.addEventListener('change', () => {
 search.addEventListener('input', render)
 document.addEventListener('keydown', event => {
   if (dialog.open) return
-  if (event.key === '/' && !event.target.closest('input, textarea, select') && !event.ctrlKey && !event.metaKey) {
+  if (section==='projects' && event.key === '/' && !event.target.closest('input, textarea, select') && !event.ctrlKey && !event.metaKey) {
     event.preventDefault()
     menu(false)
     search.focus()
@@ -741,7 +775,7 @@ async function start() {
   const savedMode = preference('mode')
   mode = savedMode === 'list' || savedMode === 'kanban' ? savedMode : 'grid'
   const savedSection = preference('section')
-  if (savedSection && (savedSection === 'projects' || Object.hasOwn(orchSections, savedSection))) {
+  if (savedSection && (savedSection !=='library'||hasActiveOwnerSession()) && (savedSection === 'projects' || Object.hasOwn(orchSections, savedSection))) {
     section = savedSection
   }
   try { snapshot = localStorage.getItem(storageKey) } catch { /* save() warns about unavailable storage. */ }
@@ -788,6 +822,7 @@ async function refreshCloud(showToast = false) {
     }
     return false
   }
+  if (!hasActiveOwnerSession()) return false
   orchState = applyCloudOverview(res.data, loadPendingOps())
   render()
   if (showToast) announce('Estado actualizado desde Supabase.')
@@ -838,8 +873,11 @@ document.addEventListener('click', async event => {
   const el = event.target.closest('[data-orch]')
   if (!el) return
   const act = el.dataset.orch
+  if (el.tagName==='A') event.preventDefault()
+  if(dialog.open && ['new-event','new-reminder','new-task'].includes(act)) closeDialog()
+  if (!orchState.loaded_from_cloud && ['new-memory','new-event','new-decision','new-reminder','plan-auto'].includes(act)) return $('#account').click()
   const tz = orchState.profile.timezone || DEFAULT_TIMEZONE
-  const todayLocal = localDateString(new Date(), tz)
+  const todayLocal = (act==='new-event'||act==='new-reminder') && ['agenda','dashboard'].includes(section) && focusState.day ? focusState.day : localDateString(new Date(), tz)
   switch (act) {
     case 'go':
       switchSection(el.dataset.target)
@@ -849,16 +887,21 @@ document.addEventListener('click', async event => {
       render()
       break
     case 'owner-login':
-      compact('Iniciar sesión de propietario', `<p>Introduce tu credencial de propietario configurada en Supabase Secrets (<code>ZAFIRO_OWNER_SECRET</code>). Se emitirá una sesión temporal de 12&nbsp;h guardada únicamente en esta pestaña.</p>
+      compact('Abrir mi espacio', `<p>Selecciona tu archivo de acceso privado. La sesión se mantendrá en esta pestaña durante 12 horas.</p>
         <form id="orch-login-form" class="settings-form">
-          <label>Credencial de propietario<input name="secret" type="password" autocomplete="current-password" required placeholder="••••••••"></label>
-          <button class="btn primary" type="submit">${icon('lock')}Iniciar sesión</button>
+          <label class="keybox">${icon('key-round')} Mi-Zafiro.key<input type="file" name="keyfile" id="owner-file" accept=".key,.txt"></label>
+          <details><summary>Usar una clave de acceso</summary><label>Clave de propietario<input name="secret" type="password" autocomplete="current-password"></label></details>
+          <button class="btn primary" type="submit">${icon('lock')} Iniciar sesión</button>
         </form>`)
       break
     case 'owner-logout':
-      await logoutOwnerSession()
+      if (dialog.open) closeDialog()
+      const revoke=logoutOwnerSession()
       orchState = loadOrchestratorState()
+      focusState.day=''
+      if(section==='library')section='dashboard'
       render()
+      await revoke
       announce('Sesión de propietario cerrada y revocada.')
       break
     case 'refresh-cloud':
@@ -868,6 +911,7 @@ document.addEventListener('click', async event => {
       await retryPendingOps()
       break
     case 'sync-google': {
+      if(!orchState.google_oauth_configured){compact('Google Calendar', '<p>La conexión de Google Calendar aún no está autorizada en el servidor. Los bloques que crees aquí se guardan en tu agenda de Zafiro.</p>');break}
       el.disabled = true
       const res = await mutateCloud('/calendar/sync-google', {
         method: 'POST',
@@ -897,7 +941,7 @@ document.addEventListener('click', async event => {
           <label>Inicio (${esc(tz)})<input name="start" type="datetime-local" required value="${todayLocal}T16:00"></label>
           <label>Fin (${esc(tz)})<input name="end" type="datetime-local" required value="${todayLocal}T17:00"></label>
         </div>
-        <button class="btn primary" type="submit">${icon('plus')}Guardar en servidor</button>
+        <button class="btn primary" type="submit">${icon('plus')}Guardar</button>
       </form>`)
       break
     case 'del-event':
@@ -957,8 +1001,8 @@ document.addEventListener('click', async event => {
       compact('Guardar en memoria central', `<form id="orch-mem-form" class="settings-form">
         <label>Título<input name="title" required placeholder="Ej. Preferencia de arquitectura"></label>
         <label>Categoría<select name="category"><option value="personal">Personal</option><option value="project">Proyecto</option><option value="preference">Preferencia</option><option value="technical">Técnica</option><option value="fact">Hecho</option></select></label>
-        <label>Privacidad<select name="privacy"><option value="personal">Personal</option><option value="public">Público</option><option value="private">Privado</option><option value="confidential">Confidencial</option></select></label>
-        <label>Contenido<textarea name="content" rows="3" required></textarea></label>
+        <label>Privacidad<select name="privacy"><option value="personal">Personal</option><option value="public">Público</option><option value="private">Privado</option><option value="confidential">Solo yo</option></select></label>
+        <label>Contenido<textarea name="content" rows="3" maxlength="3000" required></textarea></label><p>«Solo yo» reserva el recuerdo para la web. Los demás niveles están disponibles para tus asistentes autorizados.</p>
         <button class="btn primary" type="submit">${icon('save')}Guardar en servidor</button>
       </form>`)
       break
@@ -1047,9 +1091,14 @@ document.addEventListener('submit', async event => {
     const btn = form.querySelector('button[type="submit"]')
     if (btn) btn.disabled = true
     try {
-      await loginOwnerSession(String(fd.get('secret') || ''), 'web-panel')
+      const file=fd.get('keyfile')
+      if(file?.size>512)throw Error('Selecciona el archivo Mi-Zafiro.key.')
+      const secret=file?.size?(await file.text()).trim():String(fd.get('secret')||'').trim()
+      if(!secret || (file?.size && !/^zow_[a-f0-9]{64}$/.test(secret)))throw Error('Selecciona tu archivo de acceso privado.')
+      await loginOwnerSession(secret,'web-panel')
+      form.reset()
       closeDialog()
-      await refreshCloud(true)
+      if(!await refreshCloud(true))announce('Vuelve a intentar la conexión desde Configuración.')
     } catch (err) {
       errorInDialog(err.message)
     } finally {
@@ -1188,3 +1237,18 @@ document.addEventListener('drop', async event => {
 window.addEventListener('online', () => {
   if (hasActiveOwnerSession() && loadPendingOps().length) retryPendingOps()
 })
+
+wirePersonal({context:currentContext,render,compact,closeDialog,mutateCloud,announce,errorInDialog,switchSection,refreshCloud})
+function checkSession(){
+ if (!orchState.loaded_from_cloud) return
+ if (!hasActiveOwnerSession()){
+   if(dialog.open) closeDialog()
+   orchState=loadOrchestratorState()
+   render()
+   announce('Tu sesión ha terminado.')
+   return
+ }
+ if(!document.hidden&&!dialog.open&&!document.activeElement?.matches('input,textarea,select')&&Date.now()-Date.parse(orchState.last_cloud_sync_at)>60000) refreshCloud()
+}
+document.addEventListener('visibilitychange',checkSession)
+setInterval(()=>{if(orchState.loaded_from_cloud&&!hasActiveOwnerSession())checkSession()},15000)

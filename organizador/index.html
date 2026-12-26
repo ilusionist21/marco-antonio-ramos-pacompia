@@ -6,38 +6,41 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com https://hmnqwxtzadmendahyvyf.supabase.co; base-uri 'none'; object-src 'none'; form-action 'none'">
-  <title>Zafiro Orchestrator · Marco Antonio RP</title>
-  <link rel="icon" href="recursos/zafiro.svg">
+  <title>Zafiro · Memoria personal</title>
+  <link rel="icon" href="recursos/zafiro.svg?v=6">
   <link rel="preload" href="recursos/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="estilos.css?v=4">
-  <script src="organizador.js?v=4" type="module"></script>
+  <link rel="stylesheet" href="memoria.css?v=6">
+  <script src="organizador.js?v=6" type="module"></script>
 </head>
 <body>
   <a class="skip" href="#main">Saltar al contenido</a>
   <div id="shade" hidden></div>
   <aside id="sidebar" aria-label="Espacio personal">
     <div class="brand">
-      <img src="recursos/zafiro.svg" width="33" height="33" alt="">
+      <img src="recursos/zafiro.svg?v=6" width="33" height="33" alt="">
       Zafiro
       <button class="icon mobile" data-action="menu" aria-label="Cerrar menú" data-icon="x"></button>
     </div>
+    <div class="navgroup">Personal</div>
     <nav id="orch-nav" aria-label="Centro de control"></nav>
     <section class="states">
-      <h2>Organizador</h2>
+      <h2>Proyectos</h2>
       <nav id="views" aria-label="Organizador"></nav>
     </section>
-    <section class="states">
+    <section class="states only-projects">
       <h2>Estados</h2>
       <nav id="statuses" aria-label="Filtrar por estado"></nav>
     </section>
+    <div class="navgroup">Sistema</div><nav id="system-nav" aria-label="Sistema"></nav>
     <div class="bottom">
       <button class="nav" data-action="mcp" data-icon="cloud-check">Acceso de IA</button>
       <button class="nav" data-action="backup" data-icon="database">Datos y copias</button>
       <a class="nav" href="../proyectos.html" data-icon="arrow-left">Volver al portafolio</a>
     </div>
-    <a class="profile" href="https://github.com/ilusionist21" target="_blank" rel="noopener noreferrer">
+    <a class="profile" data-orch="go" data-target="who" href="#perfil">
       <img src="../avatar.webp" width="38" height="38" alt="">
-      <div>Marco Antonio<span>@ilusionist21</span></div>
+      <div>Marco Antonio<span>Mi perfil</span></div>
       <span data-icon="arrow-up-right"></span>
     </a>
   </aside>
@@ -45,9 +48,11 @@
     <header class="top">
       <button class="icon" data-action="menu" id="toggle" aria-controls="sidebar" aria-label="Mostrar u ocultar menú" data-icon="panel-left"></button>
       <span class="divider"></span>
-      <a href="../index.html" class="crumb">Marco Antonio RP</a>
+      <a href="../index.html" class="crumb">Mi espacio</a>
       <span class="crumb" data-icon="chevron-right"></span>
-      <span id="section">Organizador</span>
+      <img id="main-logo" src="recursos/zafiro.svg?v=6" width="30" height="30" alt="Zafiro"><span id="section">Organizador</span>
+      <button class="icon" id="cloud-refresh" hidden data-orch="refresh-cloud" data-icon="refresh-cw" aria-label="Actualizar memoria" title="Actualizar memoria"></button>
+      <button id="account" class="btn"></button>
       <button class="storage" data-action="backup" title="Datos y copias" data-icon="hard-drive">Guardado local</button>
       <span class="divider"></span>
       <button class="icon" id="theme" data-action="theme" aria-label="Tema claro" data-icon="sun"></button>

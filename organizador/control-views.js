@@ -1,3 +1,4 @@
+import {calendar} from './personal.js?v=6'
 import {
   DEFAULT_TIMEZONE,
   INTEGRATION_STATUS_LABELS,
@@ -13,14 +14,14 @@ import {
   getEventBounds,
   getOwnerSession,
   localDateString,
-} from './orchestrator-store.js'
+} from './orchestrator-store.js?v=6'
 
 function renderAuthBanner(state, esc, icon) {
   const sess = getOwnerSession()
   const pendingHtml = (state.pending_ops || []).length
     ? `<div class="alert-banner pending-banner" role="status">
         ${icon('info')}
-        <div style="flex:1"><strong>Operaciones pendientes sin conexión (${state.pending_ops.length}):</strong>
+        <div class="growz"><strong>Operaciones pendientes sin conexión (${state.pending_ops.length}):</strong>
           No se han confirmado en Supabase todavía.</div>
         <button class="btn" data-orch="retry-pending">${icon('refresh-cw')}Reintentar envío</button>
       </div>`
@@ -29,7 +30,7 @@ function renderAuthBanner(state, esc, icon) {
   if (!sess) {
     return `${pendingHtml}<div class="session-bar">
       ${icon('lock')}
-      <div style="flex:1">
+      <div class="growz">
         <strong>Sesión de propietario no iniciada</strong>
         <p class="muted">Los datos personales, la agenda, la memoria y las métricas del servidor se cargan únicamente tras autenticar tu sesión temporal (12&nbsp;h, solo en esta pestaña).</p>
       </div>
@@ -37,18 +38,7 @@ function renderAuthBanner(state, esc, icon) {
     </div>`
   }
 
-  const expiresLabel = formatLocalDateTime(sess.expires_at, state.profile.timezone || DEFAULT_TIMEZONE)
-  return `${pendingHtml}<div class="session-bar active">
-    ${icon('cloud-check')}
-    <div style="flex:1">
-      <strong>Sesión de propietario activa</strong>
-      <small>Vence: ${esc(expiresLabel)} · Última carga: ${esc(formatLocalDateTime(state.last_cloud_sync_at, state.profile.timezone || DEFAULT_TIMEZONE))}</small>
-    </div>
-    <div class="quick-row">
-      <button class="btn" data-orch="refresh-cloud">${icon('refresh-cw')}Actualizar</button>
-      <button class="btn" data-orch="owner-logout">Cerrar sesión</button>
-    </div>
-  </div>`
+  return pendingHtml
 }
 
 function billingLabel(state) {
@@ -56,101 +46,6 @@ function billingLabel(state) {
     return 'Desconocido (sin telemetría de facturación)'
   }
   return `$${state.cost_usd}`
-}
-
-export function renderDashboardView({ projects, state, esc, icon, age }) {
-  const tz = state.profile.timezone || DEFAULT_TIMEZONE
-  const rec = buildDailyRecommendation(projects, state, tz)
-  const activeCount = projects.filter(p => p.state === 'active').length
-  const privateCount = projects.filter(p => p.private).length
-  const verifiedProviders = state.providers.filter(p => p.enabled && p.status === 'connected').length
-  const totalCreds = Object.values(state.credential_counts || {}).reduce((sum, n) => sum + Number(n || 0), 0)
-  const unreadNotifs = state.notifications.filter(n => !n.read).length
-  const latestPlan = state.daily_plans[0]
-
-  return `
-  <section class="orch-stack">
-    ${renderAuthBanner(state, esc, icon)}
-    <div class="orch-grid">
-      <article class="orch-card span-2 hero-card">
-        <div class="card-head">
-          <div>
-            <span class="pill-sapphire">Modo ${esc(state.profile.autonomy_mode)} · Coste: ${esc(billingLabel(state))}</span>
-            <h2>${esc(rec.greeting)}</h2>
-            <p class="muted prose">${esc(rec.topAdvice)}</p>
-          </div>
-          <div class="quick-row">
-            <button class="btn primary" data-orch="go" data-target="agenda">${icon('clock-3')}Abrir agenda</button>
-            <button class="btn" data-action="sync">${icon('refresh-cw')}Sincronizar públicos</button>
-            <button class="btn" data-orch="export-all">${icon('download')}Exportar</button>
-          </div>
-        </div>
-        <div class="kpi-strip">
-          <div class="kpi"><strong>${projects.length}</strong><span>Repositorios (${privateCount} privados)</span></div>
-          <div class="kpi"><strong>${activeCount}</strong><span>Proyectos activos</span></div>
-          <div class="kpi"><strong>${state.loaded_from_cloud ? rec.cloudTasksOpen : '—'}</strong><span>Tareas nube abiertas</span></div>
-          <div class="kpi"><strong>${state.loaded_from_cloud ? `${state.agents.length} / ${verifiedProviders} / ${totalCreds}` : '—'}</strong><span>Roles / APIs activas / Credenciales</span></div>
-          <div class="kpi"><strong>${state.loaded_from_cloud ? unreadNotifs : '—'}</strong><span>Alertas sin leer</span></div>
-        </div>
-      </article>
-
-      <article class="orch-card">
-        <div class="card-head"><h3>${icon('clock-3')}Agenda de hoy (${esc(rec.today)})</h3><button class="text" data-orch="go" data-target="agenda">Abrir agenda</button></div>
-        <div class="mini-list">
-          ${rec.todayEvents.length ? rec.todayEvents.map(ev => {
-            const b = getEventBounds(ev)
-            const timeText = ev.all_day ? 'Todo el día' : `${formatLocalTime(b.start, tz)}–${formatLocalTime(b.end, tz)}`
-            return `<div class="mini-item">
-              <span class="time-tag">${esc(timeText)}</span>
-              <div><strong>${esc(ev.title)}</strong><small>${esc(ev.project || 'General')} · ${esc(ev.external_provider === 'google_calendar' ? 'Google' : 'Interno')} · ${esc(ev.status === 'proposed' ? 'Propuesto' : 'Confirmado')}</small></div>
-            </div>`
-          }).join('') : `<p class="muted">${state.loaded_from_cloud ? 'Sin compromisos registrados para hoy.' : 'Inicia sesión para consultar tu agenda real.'}</p>`}
-        </div>
-      </article>
-
-      <article class="orch-card">
-        <div class="card-head"><h3>${icon('square-check-big')}Tareas prioritarias</h3><button class="text" data-action="view" data-view="tasks">Ver locales</button></div>
-        <div class="mini-list">
-          ${state.loaded_from_cloud && state.tasks.length
-            ? state.tasks.filter(t => t.status === 'todo' || t.status === 'in_progress').slice(0, 5).map(t => `
-              <div class="mini-item">
-                <span class="score-pill">${esc(Math.round(Number(t.priority_score || 0)))}</span>
-                <div><strong>${esc(t.title)}</strong><small>${esc(t.score_explanation || 'Prioridad calculada en nube.')}</small></div>
-              </div>`).join('')
-            : rec.openTasks.slice(0, 5).map(t => `
-              <div class="mini-item">
-                <span class="score-pill">${t.score}</span>
-                <div><strong>${esc(t.text)}</strong><small>${esc(t.project)} · ${esc(t.reason)} (local)</small></div>
-              </div>`).join('') || '<p class="muted">Sin tareas pendientes.</p>'}
-        </div>
-      </article>
-
-      <article class="orch-card">
-        <div class="card-head"><h3>${icon('layers-3')}Roles lógicos (${state.agents.length || 0})</h3><button class="text" data-orch="go" data-target="ai-center">Gestionar</button></div>
-        <div class="mini-list">
-          ${state.agents.length ? state.agents.map(a => `
-            <div class="mini-item">
-              <span class="dot ${a.enabled ? 'active' : 'paused'}"></span>
-              <div><strong>${esc(a.name)}</strong><small>${esc(a.provider)} · ${esc(SYNC_LABELS[a.sync_status] || a.sync_status)}</small></div>
-            </div>`).join('') : '<p class="muted">Inicia sesión para consultar roles, proveedores y credenciales.</p>'}
-        </div>
-      </article>
-
-      <article class="orch-card">
-        <div class="card-head"><h3>${icon('folder-git-2')}Actividad reciente del catálogo</h3><button class="text" data-action="view" data-view="all">Catálogo</button></div>
-        <div class="mini-list">
-          ${projects.slice(0, 5).map(p => {
-            const prog = computeProjectProgress(p)
-            return `<div class="mini-item">
-              <span class="dot ${esc(p.state)}"></span>
-              <div><strong>${esc(p.name)}</strong><small>${esc(age(p.pushed_at))} · Avance: ${esc(prog.label)}</small></div>
-            </div>`
-          }).join('') || '<p class="muted">Sin proyectos cargados aún.</p>'}
-        </div>
-        ${latestPlan ? `<p class="muted" style="margin-top:12px">Último plan diario (${esc(latestPlan.plan_date)}): ${esc(latestPlan.explanation || 'Generado.')}</p>` : ''}
-      </article>
-    </div>
-  </section>`
 }
 
 function renderEventChip(ev, tz, esc, icon) {
@@ -167,7 +62,7 @@ function renderEventChip(ev, tz, esc, icon) {
   </div>`
 }
 
-export function renderAgendaView({ state, agendaMode = 'daily', esc, icon }) {
+export function renderAgendaView({ state, projects, agendaMode = 'monthly', esc, icon }) {
   const tz = state.profile.timezone || DEFAULT_TIMEZONE
   const today = localDateString(new Date(), tz)
   const conflicts = detectLocalConflicts(state.calendar_events)
@@ -205,17 +100,8 @@ export function renderAgendaView({ state, agendaMode = 'daily', esc, icon }) {
       }).join('')}
     </div>`
   } else {
-    const [year, month] = today.split('-').map(Number)
-    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
-    const cells = Array.from({ length: daysInMonth }, (_, i) => `${year}-${String(month).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`)
-    calendarHtml = `<div class="month-grid">
-      ${cells.map(d => {
-        const count = state.calendar_events.filter(e => eventOverlapsLocalDay(e, d, tz)).length
-        return `<div class="month-cell ${d === today ? 'today' : ''}"><strong>${Number(d.slice(8))}</strong>${count ? `<span class="time-tag">${count}</span>` : ''}</div>`
-      }).join('')}
-    </div>`
+    calendarHtml = calendar({ state, projects, esc, icon })
   }
-
   return `
   <section class="orch-stack">
     ${renderAuthBanner(state, esc, icon)}
@@ -226,7 +112,7 @@ export function renderAgendaView({ state, agendaMode = 'daily', esc, icon }) {
         <button class="btn ${agendaMode === 'monthly' ? 'primary' : ''}" data-orch="agenda-mode" data-mode="monthly">Mensual</button>
       </div>
       <div class="quick-row">
-        <button class="btn" data-orch="sync-google" ${disabledAttr}>${icon('refresh-cw')}Sincronizar Google</button>
+        <button class="btn" data-orch="sync-google" ${disabledAttr}>${icon('refresh-cw')}${state.google_oauth_configured?'Sincronizar Google':'Google sin vincular'}</button>
         <button class="btn" data-orch="plan-auto" ${disabledAttr}>${icon('circle-play')}Planificar día</button>
         <button class="btn primary" data-orch="new-event" ${disabledAttr}>${icon('plus')}Nuevo bloque</button>
       </div>
@@ -244,8 +130,8 @@ export function renderAgendaView({ state, agendaMode = 'daily', esc, icon }) {
     <div class="orch-grid">
       <article class="orch-card span-2">
         <div class="card-head">
-          <h3>Calendario (${esc(agendaMode === 'daily' ? `Hoy ${today} · ${tz}` : agendaMode === 'weekly' ? `Próximos 7 días · ${tz}` : `Mes actual · ${tz}`)})</h3>
-          <span class="muted">${state.google_oauth_configured ? 'Google OAuth configurado en servidor' : 'Google Calendar en servidor: pendiente de OAuth'}</span>
+          <h3>Calendario (${esc(agendaMode === 'daily' ? `Hoy ${today} · ${tz}` : agendaMode === 'weekly' ? `Próximos 7 días · ${tz}` : `Actividad mensual · ${tz}`)})</h3>
+          <span class="muted">${state.google_oauth_configured ? 'Google Calendar configurado' : 'Google Calendar pendiente de vincular'}</span>
         </div>
         ${calendarHtml}
       </article>
@@ -288,7 +174,7 @@ export function renderAICenterView({ state, esc, icon }) {
   return `
   <section class="orch-stack">
     ${renderAuthBanner(state, esc, icon)}
-    <div class="kpi-strip orch-card" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+    <div class="kpi-strip orch-card kpi-z">
       <div class="kpi"><strong>${state.agents.length}</strong><span>Roles lógicos</span></div>
       <div class="kpi"><strong>${state.providers.length}</strong><span>Proveedores configurables</span></div>
       <div class="kpi"><strong>${totalCreds}</strong><span>Credenciales en Supabase Secrets</span></div>
@@ -355,7 +241,7 @@ export function renderAICenterView({ state, esc, icon }) {
         ${state.agent_sync_state.length ? state.agent_sync_state.map(s => `
           <div class="mini-item">
             <span class="dot ${s.sync_status === 'confirmed' ? 'active' : s.sync_status === 'sync_error' ? 'paused' : 'review'}"></span>
-            <div style="flex:1">
+            <div class="growz">
               <strong>${esc(s.client_name)}</strong>
               <small>${esc(SYNC_LABELS[s.sync_status] || s.sync_status)} · ${s.supports_direct_push ? 'Envío directo' : 'Solo consulta bajo demanda'} · Confirmado hasta seq #${s.last_confirmed_seq ?? 0} · Pendientes: ${s.pending_events_count ?? 0}</small>
             </div>
@@ -386,51 +272,6 @@ export function renderAICenterView({ state, esc, icon }) {
   </section>`
 }
 
-export function renderMemoryView({ state, esc, icon }) {
-  const tz = state.profile.timezone || DEFAULT_TIMEZONE
-  const disabledAttr = state.loaded_from_cloud ? '' : 'disabled'
-  return `
-  <section class="orch-stack">
-    ${renderAuthBanner(state, esc, icon)}
-    <div class="orch-toolbar">
-      <button class="btn primary" data-orch="new-memory" ${disabledAttr}>${icon('plus')}Guardar recuerdo</button>
-      <button class="btn" data-orch="new-decision" ${disabledAttr}>${icon('book-marked')}Registrar decisión técnica</button>
-    </div>
-    <div class="orch-grid">
-      <article class="orch-card">
-        <div class="card-head"><h3>Memoria central (${state.memories.length})</h3></div>
-        <div class="mini-list">
-          ${state.memories.map(m => `
-            <div class="mini-item column">
-              <div class="item-top">
-                <span class="pill-sapphire">${esc(m.category)} · ${esc(PRIVACY_LABELS[m.privacy] || m.privacy)}</span>
-                <small>Por: ${esc(m.agent)} · ${esc(formatLocalDateTime(m.updated_at, tz))}</small>
-                <button class="icon" data-orch="del-memory" data-id="${esc(m.id)}" title="Archivar" ${disabledAttr}>${icon('trash-2')}</button>
-              </div>
-              <strong>${esc(m.title)}</strong>
-              <p class="muted prose">${esc(m.content)}</p>
-            </div>`).join('') || `<p class="muted">${state.loaded_from_cloud ? 'Sin recuerdos guardados aún.' : 'Inicia sesión para consultar la memoria central.'}</p>`}
-        </div>
-      </article>
-
-      <article class="orch-card">
-        <div class="card-head"><h3>Decisiones técnicas (${state.decisions.length})</h3></div>
-        <div class="mini-list">
-          ${state.decisions.map(d => `
-            <div class="mini-item column">
-              <div class="item-top">
-                <span class="pill-sapphire">${esc(d.project || 'General')} · ${esc(d.status)}</span>
-                <small>Por: ${esc(d.agent)}</small>
-              </div>
-              <strong>${esc(d.title)}</strong>
-              <p class="muted prose">${esc(d.decision)}${d.justification ? ' — ' + esc(d.justification) : ''}</p>
-            </div>`).join('') || `<p class="muted">${state.loaded_from_cloud ? 'Sin decisiones registradas.' : 'Inicia sesión para consultar decisiones.'}</p>`}
-        </div>
-      </article>
-    </div>
-  </section>`
-}
-
 export function renderNotificationsView({ state, esc, icon }) {
   const tz = state.profile.timezone || DEFAULT_TIMEZONE
   const disabledAttr = state.loaded_from_cloud ? '' : 'disabled'
@@ -446,7 +287,7 @@ export function renderNotificationsView({ state, esc, icon }) {
         ${state.notifications.map(n => `
           <div class="mini-item ${n.read ? '' : 'unread'}">
             <span class="dot ${n.priority === 'high' || n.priority === 'urgent' ? 'paused' : 'active'}"></span>
-            <div style="flex:1">
+            <div class="growz">
               <strong>${esc(n.title)}</strong>
               <p class="muted prose">${esc(n.body)}</p>
               <small>${esc(n.category)} · ${esc(formatLocalDateTime(n.created_at, tz))}</small>
@@ -473,7 +314,7 @@ export function renderAutomationsView({ state, esc, icon }) {
         <div class="mini-list">
           ${state.automations.map(a => `
             <div class="mini-item">
-              <div style="flex:1">
+              <div class="growz">
                 <strong>${esc(a.name)}</strong>
                 <p class="muted">${esc(a.then)}</p>
                 <small>Disparador: ${esc(a.when)} · Ejecuciones: ${a.runs}</small>
@@ -489,7 +330,7 @@ export function renderAutomationsView({ state, esc, icon }) {
           ${state.jobs.map(j => `
             <div class="mini-item">
               <span class="dot ${j.last_status === 'success' ? 'active' : j.last_status === 'failed' ? 'paused' : 'review'}"></span>
-              <div style="flex:1">
+              <div class="growz">
                 <strong>${esc(j.title || j.job_key)}</strong>
                 <small>${esc(j.schedule_cron || '')} · Estado: ${esc(j.last_status || 'sin ejecutar')} · Última: ${esc(formatLocalDateTime(j.last_run_at, tz))}</small>
               </div>
@@ -559,7 +400,7 @@ export function renderSettingsView({ state, esc, icon }) {
               </div>
             </div>`).join('')}
         </div>
-        <div class="quick-row" style="margin-top:16px">
+        <div class="quick-row lower">
           <button class="btn primary" data-orch="export-all">${icon('download')}Exportar copia</button>
           <button class="btn" data-action="mcp">${icon('cloud-check')}Publicar fichas MCP</button>
         </div>

@@ -1,0 +1,231 @@
+import {localDateString,formatLocalTime,localInputToIso} from './orchestrator-store.js?v=6'
+const monthName = (day, options) => {
+  const str=new Date(day+'T12:00:00Z').toLocaleDateString('es-PE',{timeZone:'UTC',...options})
+  return str[0].toUpperCase()+str.slice(1)
+}
+const addDays=(day,n)=> new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10)
+const openTask=t=>!['cancelled','done'].includes(t.status)
+const kind={repo:'Proyecto',due:'Vencimiento',task:'Tarea',done:'Completada',note:'Recuerdo',decision:'Decisión',event:'Agenda',reminder:'Recordatorio'}
+const glyphs={repo:'folder-git-2',due:'clock-3',task:'square-check-big',done:'circle-check',note:'brain',event:'calendar',decision:'book-marked',reminder:'bell'}
+const categories={fact:'Dato',preference:'Preferencia',personal:'Personal',technical:'Técnica',instruction:'Instrucción',project:'Proyecto'}
+const privacyNames={public:'Público',personal:'Personal',private:'Privado',confidential:'Solo yo'}
+export const focusState={day:'',filter:'all',search:'',taskFilter:'open'}
+export function moveMonth(value) {
+  const [y,m]=focusState.day.split('-').map(Number)
+  focusState.day=new Date(Date.UTC(y,m-1+value,1,12)).toISOString().slice(0,10)
+}
+function entries({state:s,projects}) {
+ const tz=s.profile.timezone
+ const all=[]
+ const push=(type,title,when,id,end=null,info='')=>{
+   if (!when || !Number.isFinite(Date.parse(when))) return
+   const day=localDateString(when,tz)
+   all.push({type,title,when,id,info,day,end:end?localDateString(new Date(Date.parse(end)-1),tz):day})
+ }
+ const repos=new Map()
+ for(const p of projects) repos.set(p.name, p.pushed_at)
+ for(const p of s.catalog||[]) if(!repos.get(p.name)||Date.parse(p.last_github_activity)>=Date.parse(repos.get(p.name)))repos.set(p.name,p.last_github_activity)
+ for (const [name,date] of repos) push('repo',name,date,name)
+ for (const t of s.tasks) if(t.status!=='cancelled') push(t.status==='done'?'done':t.due_at?'due':'task',t.title,t.completed_at||t.due_at||t.created_at,t.id,null,t.description)
+ for (const m of s.memories) push('note',m.title,m.updated_at,m.id,null,m.content)
+ for (const d of s.decisions) if(d.status==='active') push('decision',d.title,d.decided_at,d.id,null,d.decision)
+ for (const r of s.reminders) if(r.status!=='cancelled') push('reminder',r.title,r.remind_at,r.id)
+ for (const e of s.calendar_events) if(e.status!=='cancelled') push('event',e.title,e.start_at,e.id,e.end_at,e.description)
+ return all.sort((a,b)=>Date.parse(a.when)-Date.parse(b.when))
+}
+const wave=()=>{
+ let paths=''
+ for(let i=0;i<48;i++){
+  const p=i/47
+  const a=14+p*107,b=138-p*55,c=32+p*52
+  const d='M-8 '+(98+p*70)+' C98 '+(175-p*83)+' 133 '+(a-29)+' 227 '+a+' S342 '+(218-p*150)+' 452 '+b+' S557 '+(c-40)+' 664 '+(c+14)
+  paths+='<path d="'+d+'" class="'+([9,10,29].includes(i)?'redline':'stream')+'"/>'
+ }
+ return '<svg aria-hidden="true" class="wave" viewBox="0 0 640 200" preserveAspectRatio="none">'+paths+'</svg>'
+}
+const waveArt=wave()
+function picker(context){
+ const {state:s,esc,icon}=context
+ const today=localDateString(new Date(),s.profile.timezone)
+ const current=focusState.day||today
+ focusState.day=current
+ const first=current.slice(0,7)+'-01'
+ const wd=(new Date(first+'T12:00Z').getUTCDay()+6)%7
+ const [year,month]=first.split('-').map(Number)
+ const days=new Date(Date.UTC(year,month,0)).getUTCDate()
+ const items=entries(context)
+ const on=d=>items.filter(e=>e.day<=d && e.end>=d)
+ const chosen=on(current)
+ const cells=Array.from({length:Math.ceil((wd+days)/7)*7},(_,i)=>{
+   const d=addDays(first,i-wd),events=on(d),n=Number(d.slice(-2))
+   const inactive=d.slice(0,7)!==current.slice(0,7)
+   const tip=events.map(e=>e.title).join(' · ')
+   return `<button class="datez ${inactive?'other':''} ${d===today?'todayz':''}" data-z="day" data-id="${d}" aria-pressed="${d===current}" aria-label="${monthName(d,{day:'numeric',month:'long'})}, ${events.length} actividades" title="${esc(tip)}"><b>${n}</b><span class="pins">${events.slice(0,3).map(e=>'<i class="'+e.type+'"></i>').join('')}</span>${events.length?`<span class="date-tip">${esc(events[0].title)}${events.length>1?' +'+(events.length-1):''}</span>`:''}</button>`
+ }).join('')
+ return `<div class="date-layout">
+ <section class="pane calz">
+   <header><h2>${monthName(first,{month:'long',year:'numeric'}).replace(' de ',' ')}</h2>
+   <div class="calnav"><button data-z="today">Hoy</button><button aria-label="Mes anterior" data-z="prev">${icon('chevron-left')}</button><button aria-label="Mes siguiente" data-z="next">${icon('chevron-right')}</button></div></header>
+   <div class="days">${['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'].map(a=>'<span>'+a+'</span>').join('')}${cells}</div>
+   <div class="legend"><span><i class="repo"></i>Proyectos</span><span><i class="task"></i>Tareas</span><span><i class="event"></i>Agenda</span><span><i class="note"></i>Memoria</span></div>
+ </section>
+ <section class="pane dayz"><header><div><span class="daylabel">${current===today?'Hoy':monthName(current,{weekday:'long'})}</span><h2>${monthName(current,{day:'numeric',month:'long'})}</h2></div><button class="icon" data-z="add-here" title="Añadir actividad" aria-label="Añadir actividad">${icon('plus')}</button></header>
+ <div class="daylist">${chosen.length?chosen.map((e,i)=>`<button class="activity" data-z="detail" data-index="${i}"><span class="glyph ${e.type}">${icon(glyphs[e.type])}</span><span><small>${kind[e.type]} · ${e.day<current?'En curso':formatLocalTime(e.when,s.profile.timezone)}</small><strong>${esc(e.title)}</strong></span>${icon('chevron-right')}</button>`).join(''):`<div class="emptyz">${icon('calendar')}<strong>Un día sin actividades</strong><button data-z="add-here">Añadir actividad ${icon('plus')}</button></div>`}</div>
+ <footer>${s.loaded_from_cloud?`<button data-orch="new-event" class="linkz">${icon('calendar')} Agendar un bloque</button>`:`<button data-orch="owner-login" class="linkz">${icon('lock')} Abrir mi agenda privada</button>`}</footer>
+ </section></div>`
+}
+export function calendar(ctx){return picker(ctx)}
+function taskList({state:s,icon,esc},arr){
+ const today=localDateString(new Date(),s.profile.timezone)
+ return arr.map(t=>{
+  const d=t.due_at?localDateString(t.due_at,s.profile.timezone):''
+  const project=s.catalog?.find(p=>p.id===t.project_id)?.name
+  return `<div class="ztask ${t.status==='done'?'finished':''}"><button data-z="toggle" data-id="${esc(t.id)}" role="checkbox" aria-checked="${t.status==='done'}" aria-label="Completar ${esc(t.title)}">${t.status==='done'?icon('check'):''}</button><button data-z="edit-task" data-id="${esc(t.id)}"><strong>${esc(t.title)}</strong>${project?`<small>${esc(project)}</small>`:''}</button><span class="${d&&d<today&&openTask(t)?'late':''}">${d?d===today?'Hoy':monthName(d,{day:'numeric',month:'short'}):'Sin fecha'}</span></div>`
+ }).join('') || '<p class="noitems">No hay tareas en esta vista.</p>'
+}
+const lockCard=(icon,title,body)=>`<div class="pane lockcard">${icon('lock')}<h2>${title}</h2><p>${body}</p><button data-orch="owner-login" class="btn primary">Iniciar sesión ${icon('arrow-right')}</button></div>`
+export function home(ctx){
+ const {state:s,esc,icon,projects}=ctx
+ const now=new Date(),tz=s.profile.timezone,day=localDateString(now,tz)
+ const h=Number(new Intl.DateTimeFormat('es-PE',{timeZone:tz,hour:'2-digit',hourCycle:'h23'}).format(now))
+ const greet=h<12?'Buenos días':h<19?'Buenas tardes':'Buenas noches'
+ const name=s.profile.full_name?.split(' ')[0]||'Marco'
+ const open=s.tasks.filter(openTask)
+ const latest=entries(ctx).reverse().filter(e=>e.when && Date.parse(e.when)<=now && (e.type==='repo'||e.type==='note'||e.type==='done'||e.type==='decision')).slice(0,4)
+ return `<section class="welcome">${waveArt}
+   <div class="folio"><i></i>${monthName(day,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
+   <h1>${greet}, ${esc(name)}<em>.</em></h1>
+   <p>${s.loaded_from_cloud?(open.length===1?'Tienes una tarea pendiente':open.length?'Tienes '+open.length+' tareas pendientes':'Estás al día con tus tareas')+' y '+s.memories.length+' '+(s.memories.length===1?'recuerdo guardado.':'recuerdos guardados.'):'Tu agenda, tus proyectos y tu memoria en un solo lugar.'}</p>
+   <div class="quickz"><button data-z="new-task" class="btn primary">${icon('plus')} Nueva tarea</button><button data-orch="new-memory" class="btn">${icon('brain')} Guardar recuerdo</button></div>
+ </section>
+ ${picker(ctx)}
+ <div class="underz"><section class="pane"><header><h2>Mis tareas</h2><button class="linkz" data-orch="go" data-target="todo">Ver todas ${icon('arrow-right')}</button></header>
+ ${s.loaded_from_cloud?taskList(ctx,open.slice(0,4)):`<button class="tinylock" data-orch="owner-login">${icon('lock')} Inicia sesión para ver tus tareas personales.</button>`}
+ </section><section class="pane"><header><h2>Actividad reciente</h2>${icon('activity')}</header>
+ ${latest.map(e=>`<button class="recentz" data-z="reveal" data-id="${e.day}">${icon(glyphs[e.type])}<span>${esc(e.title)}</span><small>${monthName(e.day,{day:'numeric',month:'short'})}</small></button>`).join('')||'<p class="noitems">Sin actividad registrada.</p>'}</section></div>`
+}
+export function personalTasks(ctx){
+ const {state:s,icon}=ctx
+ if(!s.loaded_from_cloud)return lockCard(icon,'Tus tareas personales','Consulta lo pendiente y guarda fechas que también puedan ver tus asistentes.')
+ const filter=focusState.taskFilter
+ const arr=s.tasks.filter(t=>t.status!=='cancelled'&&(filter==='all'||(filter==='open'?openTask(t):t.status==='done')))
+ return `<div class="rowz"><div class="segz">${[['open','Pendientes'],['done','Completadas'],['all','Todas']].map(([k,l])=>`<button data-z="task-filter" data-id="${k}" aria-pressed="${filter===k}">${l}</button>`).join('')}</div><button class="btn primary" data-z="new-task">${icon('plus')} Nueva tarea</button></div>
+ <section class="pane">${taskList(ctx,arr)}</section>
+ <button class="linkz lower" data-action="view" data-view="tasks">${icon('hard-drive')} Tareas locales por repositorio ${icon('arrow-right')}</button>`
+}
+
+const fields=[['areas_of_interest','Intereses'],['technical_skills','Conocimientos'],['habitual_tools','Herramientas'],['goals','Objetivos']]
+export function identity({state:s,icon,esc}){
+ if(!s.loaded_from_cloud)return lockCard(icon,'Un perfil para tus asistentes','Abre tu espacio para revisar qué saben de ti ChatGPT y Codex, y actualizar tus objetivos y preferencias.')
+ const p=s.profile
+ return `<section class="pane who"><header><img src="../avatar.webp" alt=""><div><h2>${esc(p.full_name)}</h2><span>${esc(p.timezone)} · @${esc(p.github_username)}</span></div><button class="btn" data-z="edit-profile">${icon('pencil')} Editar perfil</button></header>
+ <p>${esc(p.bio||'Añade una breve presentación.')}</p></section>
+ <div class="zfields">${fields.map(([key,name])=>`<div class="pane"><h2>${name}</h2><div class="chips">${(p[key]||[]).map(v=>`<span>${esc(v)}</span>`).join('')||'Sin especificar'}</div></div>`).join('')}</div>
+ <div class="pane"><h2>Cómo trabajo</h2><p class="zbody">${esc(p.working_style||'Sin especificar')}</p></div>
+ <div class="pane"><h2>Mi memoria por MCP</h2><p class="zbody">ChatGPT y Codex pueden consultar tu perfil y tu agenda, guardar recuerdos y gestionar tareas cuando se lo pidas. Marca un recuerdo como «Solo yo» para reservarlo al panel.</p><button class="linkz lower" data-action="mcp">Acceso de IA ${icon('arrow-right')}</button></div>`
+}
+export function remember({state:s,icon,esc}){
+ if(!s.loaded_from_cloud)return lockCard(icon,'Lo que quieres recordar','Accede a tus recuerdos, decisiones y conversaciones compartidas por MCP.')
+ const records=[...s.memories.map(m=>({...m,type:'Recuerdo',stamp:m.updated_at})),...s.decisions.filter(d=>d.status==='active').map(d=>({...d,type:'Decisión',stamp:d.decided_at,content:[d.decision,d.justification].filter(Boolean).join(' · ')})),...s.summaries.map(v=>({title:v.topic,type:'Conversación',stamp:v.occurred_at,content:[v.problem_attempted,v.implemented_solution,v.next_recommended_action].filter(Boolean).join(' · ')}))].sort((a,b)=>Date.parse(b.stamp)-Date.parse(a.stamp))
+ return `<div class="rowz"><label class="zfind">${icon('search')}<input type="search" id="find-recall" placeholder="Buscar en mi memoria" aria-label="Buscar en mi memoria"></label><div><button class="btn" data-orch="new-decision">${icon('book-marked')} Registrar decisión</button><button class="btn primary" data-orch="new-memory">${icon('plus')} Guardar recuerdo</button></div></div>
+ <div class="zfields" id="recalls">${records.map(r=>`<article class="pane recall">
+ <header><small>${esc(categories[r.category]||r.type)} · ${monthName(localDateString(r.stamp,s.profile.timezone),{day:'numeric',month:'short',year:'numeric'})}</small>${r.type==='Recuerdo'?`<button class="icon" data-z="edit-memory" data-id="${esc(r.id)}" aria-label="Editar recuerdo">${icon('pencil')}</button><button class="icon" data-orch="del-memory" data-id="${esc(r.id)}" aria-label="Archivar recuerdo">${icon('archive')}</button>`:''}</header>
+ <h2>${esc(r.title)}</h2><p class="zbody">${esc(r.content)}</p><small>${esc([privacyNames[r.privacy],r.agent].filter(Boolean).join(' · '))}</small>
+ </article>`).join('')}</div><div id="no-recall" class="noitems" ${records.length?'hidden':''}>No hay recuerdos que mostrar.</div>`
+}
+export function wirePersonal({context,render,compact,closeDialog,mutateCloud,announce,errorInDialog,switchSection,refreshCloud}){
+ const askLogin=()=>document.querySelector('#account').click()
+ const active=()=>context().state.loaded_from_cloud
+ const showForm=(title,id,body)=>{compact(title,`<form class="settings-form" id="${id}">${body}<button class="btn primary" type="submit">Guardar</button></form>`)}
+ const find=(list,id)=>list.find(r=>r.id===id)
+ document.addEventListener('input',ev=>{
+  if(ev.target.id!=='find-recall')return
+  const norm=v=>v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  let count=0
+  for(const row of document.querySelectorAll('.recall')){
+    row.hidden=!norm(row.textContent).includes(norm(ev.target.value.trim()))
+    if(!row.hidden)count++
+  }
+  document.querySelector('#no-recall').hidden=!!count
+ })
+ document.addEventListener('click',async ev=>{
+  const target=ev.target.closest('[data-z]')
+  if(!target)return
+  const {z,id,index}=target.dataset
+  const ctx=context(),{state:s,icon,esc}=ctx,tz=s.profile.timezone
+  const today=localDateString(new Date(),tz)
+  const redraw=()=>{render();document.querySelector('.datez[aria-pressed=true]')?.focus({preventScroll:true})}
+  if(z==='today'||z==='day'){focusState.day=id||today;redraw();if(z==='day'&&matchMedia('(max-width:730px)').matches)document.querySelector('.dayz')?.scrollIntoView({block:'nearest'});return}
+  if(z==='prev'||z==='next'){moveMonth(z==='next'?1:-1);return redraw()}
+  if(z==='reveal'){focusState.day=id;switchSection('agenda');document.querySelector('[data-mode=monthly]')?.click();return}
+  if(z==='task-filter'){focusState.taskFilter=id;return render()}
+  if(z==='detail'){
+   const e=entries(ctx).filter(e=>e.day<=focusState.day&&e.end>=focusState.day)[Number(index)]
+   if(!e)return
+   const repo=e.type==='repo'
+   const task=['due','done','task'].includes(e.type)
+   const evInfo=s.calendar_events.find(c=>c.id===e.id)
+   compact(esc(kind[e.type]),`<div class="zdetail"><h3>${esc(e.title)}</h3><p>${repo?'Última actividad registrada · ':''}${monthName(e.day,{day:'numeric',month:'long',year:'numeric'})} · ${formatLocalTime(e.when,tz)}${evInfo?' – '+formatLocalTime(evInfo.end_at,tz):''}</p><p class="zbody">${esc(e.info||'')}</p>
+   ${repo?`<a class="btn primary" target="_blank" rel="noopener noreferrer" href="https://github.com/ilusionist21/${encodeURIComponent(e.title)}">Abrir en GitHub ${icon('arrow-up-right')}</a>`:task||e.type==='note'?`<button class="btn" data-z="${task?'edit-task':'edit-memory'}" data-id="${esc(e.id)}">Editar</button>`:''}</div>`)
+   return
+  }
+  if(!active())return askLogin()
+  if(z==='add-here')return compact('Añadir actividad',`<div class="zchoice"><button class="btn" data-z="new-task" data-date="${focusState.day}">${icon('square-check-big')} Tarea con fecha</button><button class="btn" data-orch="new-event">${icon('calendar')} Bloque de agenda</button><button class="btn" data-orch="new-reminder">${icon('bell')} Recordatorio</button></div>`)
+  if(z==='toggle'){
+    const task=find(s.tasks,id)
+    if(!task)return
+    target.disabled=true
+    const result=await mutateCloud('/tasks',{method:'PATCH',body:{id,status:task.status==='done'?'todo':'done'},summary:'Actualizar tarea',successMsg:task.status==='done'?'Tarea reabierta.':'Tarea completada.'})
+    if(!result.ok)target.disabled=false
+  }
+  if(z==='new-task'||z==='edit-task'){
+    const task=find(s.tasks,id)
+    const due=task?.due_at?localDateString(task.due_at,tz)+'T'+new Intl.DateTimeFormat('en-GB',{timeZone:tz,hourCycle:'h23',hour:'2-digit',minute:'2-digit'}).format(new Date(task.due_at)):target.dataset.date?target.dataset.date+'T09:00':''
+    showForm(task?'Editar tarea':'Nueva tarea','personal-task',`<input name="id" type="hidden" value="${esc(task?.id||'')}"><label>Tarea<input name="title" maxlength="240" required placeholder="¿Qué tienes pendiente?" value="${esc(task?.title||'')}" autofocus></label>
+    <label>Fecha límite · ${esc(tz)}<input type="datetime-local" name="due" value="${esc(due)}"></label>
+    ${task?`<label>Estado<select name="status">${Object.entries({todo:'Pendiente',in_progress:'En curso',done:'Completada',blocked:'Bloqueada',cancelled:'Cancelada'}).map(([k,v])=>`<option value="${k}" ${task.status===k?'selected':''}>${v}</option>`).join('')}</select></label>`:`<label>Proyecto<select name="project"><option value="">Personal</option>${s.catalog.map(p=>`<option value="${esc(p.id)}" ${target.dataset.project===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`}`)
+  }
+  if(z==='edit-profile'){
+   const p=s.profile
+   showForm('Editar mi perfil','personal-who',`<label>Nombre<input required maxlength="120" name="full_name" value="${esc(p.full_name)}"></label>
+   <label>Quién soy<textarea name="bio" maxlength="1800" rows="4">${esc(p.bio||'')}</textarea></label>
+   <label>Cómo trabajo<textarea name="working_style" rows="3">${esc(p.working_style||'')}</textarea></label>
+   ${fields.map(([k,l])=>`<label>${l} · uno por línea<textarea name="${k}" rows="3">${esc((p[k]||[]).join('\n'))}</textarea></label>`).join('')}`)
+  }
+  if(z==='edit-memory'){
+   const m=find(s.memories,id)
+   if(!m)return
+   const options=(obj,val)=>Object.entries(obj).map(([k,v])=>`<option value="${k}" ${val===k?'selected':''}>${v}</option>`).join('')
+   showForm('Editar recuerdo','personal-note',`<input type="hidden" name="id" value="${esc(id)}"><label>Título<input name="title" required maxlength="160" value="${esc(m.title)}"></label><label>Contenido<textarea name="content" required rows="5" maxlength="3000">${esc(m.content)}</textarea></label>
+   <label>Categoría<select name="category">${options(categories,m.category)}</select></label><label>Privacidad<select name="privacy_level">${options(privacyNames,m.privacy)}</select></label>`)
+  }
+ })
+ document.addEventListener('submit', async ev=>{
+   const form=ev.target
+   if(!form.id?.startsWith('personal-'))return
+   ev.preventDefault()
+   const data=Object.fromEntries(new FormData(form))
+   const who=form.id==='personal-who', note=form.id==='personal-note'
+   if(who) for(const [key] of fields)data[key]=data[key].split('\n').map(v=>v.trim()).filter(Boolean)
+   else if(!note){
+     data.due_at=data.due?localInputToIso(data.due,context().state.profile.timezone):null
+     if(!data.id)data.project_id=data.project||null
+     else if(find(context().state.tasks,data.id)?.status===data.status)delete data.status
+     delete data.due;delete data.project
+   }
+   if(data.title!==undefined&&!data.title.trim())return errorInDialog('Escribe un título.')
+   const btn=form.querySelector('[type=submit]');btn.disabled=true
+   const result=await mutateCloud(who?'/profile':note?'/memories':'/tasks',{method:who||data.id?'PATCH':'POST',body:data,summary:who?'Editar perfil':note?'Editar recuerdo':'Guardar tarea',successMsg:'Guardado en tu memoria.'})
+   if(result.ok)closeDialog()
+   else{btn.disabled=false;errorInDialog(result.error)}
+ })
+}
+
+export function cloudProjects({state:s,icon,esc}){
+ if(!s.loaded_from_cloud)return lockCard(icon,'Mi catálogo de proyectos','Inicia sesión para ver las fichas de la nube.')
+ const list=s.catalog||[]
+ return `<div class="rowz"><label class="zfind">${icon('search')}<input id="find-recall" type="search" aria-label="Buscar un proyecto" placeholder="Buscar un proyecto"></label>
+ <button class="btn" data-action="view" data-view="all">${icon('hard-drive')} Abrir fichas locales</button></div>
+ <div class="zfields">${list.map(p=>`<article class="pane recall"><header><small>${p.visibility==='private'?'Privado':'Público'} · ${esc(p.primary_language||'Proyecto')}</small><a class="icon" href="https://github.com/ilusionist21/${encodeURIComponent(p.name)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir repositorio">${icon('arrow-up-right')}</a></header><h2>${esc(p.name)}</h2><p class="zbody">${esc(p.short_description||'Sin descripción')}</p><button class="linkz lower" data-z="new-task" data-project="${esc(p.id)}">${icon('plus')} Añadir tarea</button></article>`).join('')}</div>
+ <p id="no-recall" hidden>No hay proyectos que coincidan.</p>`
+}

@@ -227,6 +227,7 @@ export async function loginOwnerSession(secret, label = 'web-panel') {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ secret, label }),
+    redirect: 'error',
     credentials: 'omit',
     cache: 'no-store',
     signal: AbortSignal.timeout(12000),
@@ -325,7 +326,9 @@ export function applyCloudOverview(cloud, pendingOps = []) {
     cost_usd: cloud.cost_usd ?? null,
     google_oauth_configured: Boolean(cloud.google_oauth_configured),
     credential_counts: cloud.credential_counts || {},
+    catalog:cloud.projects || [],
     profile: {
+      ...prof,
       full_name: prof.full_name || '',
       github_username: prof.github_username || 'ilusionist21',
       primary_language: prof.primary_language || 'es',
