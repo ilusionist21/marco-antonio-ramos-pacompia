@@ -41,6 +41,24 @@ export const INTEGRATION_STATUS_LABELS = {
   error: 'Error',
 }
 
+export const DELEGATION_STATUS_LABELS = {
+  recibida: 'Recibida',
+  en_curso: 'En curso',
+  bloqueada: 'Bloqueada',
+  entregada: 'Entregada (sin revisar)',
+  fallida: 'Fallida',
+  cancelada: 'Cancelada',
+}
+
+export const WATCH_STATUS_LABELS = {
+  awaiting_first_read: 'Esperando primera lectura',
+  active: 'Activa',
+  paused: 'En pausa',
+  no_changes: 'Sin cambios',
+  error: 'Error',
+  needs_intervention: 'Requiere intervención',
+}
+
 /**
  * Neutral, unauthenticated initial state: NO private repo names, NO emails,
  * NO sample appointments, and NO hardcoded «Conectado» statuses.
@@ -98,6 +116,14 @@ export function defaultOrchestratorState() {
       { service: 'google_calendar', display_name: 'Google Calendar API', status: 'unverified', account_label: '', last_verified_at: null },
     ],
     system_health: [],
+    daily_activity: [],
+    activity_reliable_from: null,
+    delegated_tasks: [],
+    external_agent_reports: [],
+    saved_sources: [],
+    web_watches: [],
+    web_watch_results: [],
+    web_watch_runs: [],
     pending_ops: [],
   }
 }
@@ -450,6 +476,14 @@ export function applyCloudOverview(cloud, pendingOps = []) {
       last_error: i.last_error || '',
     })),
     system_health: cloud.system_health || [],
+    daily_activity: cloud.daily_activity || [],
+    activity_reliable_from: cloud.activity_reliable_from || null,
+    delegated_tasks: cloud.delegated_tasks || [],
+    external_agent_reports: cloud.external_agent_reports || [],
+    saved_sources: cloud.saved_sources || [],
+    web_watches: cloud.web_watches || [],
+    web_watch_results: cloud.web_watch_results || [],
+    web_watch_runs: cloud.web_watch_runs || [],
     pending_ops: pendingOps,
   }
 }

@@ -1,4 +1,4 @@
-import {localDateString,formatLocalTime,localInputToIso} from './orchestrator-store.js?v=10'
+import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS} from './orchestrator-store.js?v=11'
 import {cover,projectStatus} from './datos.js?v=8'
 const cloudLangClass={Python:'python',HTML:'html',JavaScript:'javascript',CSS:'css',TypeScript:'typescript'}
 const monthName = (day, options) => {
@@ -11,7 +11,8 @@ const kind={repo:'Proyecto',due:'Vencimiento',task:'Tarea',done:'Completada',not
 const glyphs={repo:'folder-git-2',due:'clock-3',task:'square-check-big',done:'circle-check',note:'brain',event:'calendar',decision:'book-marked',reminder:'bell'}
 const categories={fact:'Dato',preference:'Preferencia',personal:'Personal',technical:'Técnica',instruction:'Instrucción',project:'Proyecto'}
 const privacyNames={public:'Público',personal:'Personal',private:'Privado',confidential:'Solo yo'}
-export const focusState={day:'',filter:'all',search:'',taskFilter:'open'}
+const SOURCE_LABELS={manual:'Manual',github:'GitHub',task:'Tarea',decision:'Decisión',memory:'Memoria',external_agent:'Agente externo',watch:'Vigilancia',zafiro:'Zafiro'}
+export const focusState={day:'',filter:'all',search:'',taskFilter:'open',todayOrigin:'all',delegateFilter:'all',projDay:''}
 export function moveMonth(value) {
   const [y,m]=focusState.day.split('-').map(Number)
   focusState.day=new Date(Date.UTC(y,m-1+value,1,12)).toISOString().slice(0,10)
@@ -86,8 +87,85 @@ function taskList({state:s,icon,esc},arr){
  }).join('') || '<p class="noitems">No hay tareas en esta vista.</p>'
 }
 const lockCard=(icon,title,body)=>`<div class="pane lockcard">${icon('lock')}<h2>${title}</h2><p>${body}</p><button data-orch="owner-login" class="btn primary">Iniciar sesión ${icon('arrow-right')}</button></div>`
+function delegationBadgeCls(d){
+ if(d.owner_reviewed)return'p-state-done'
+ if(d.status==='bloqueada'||d.status==='fallida')return'p-state-error'
+ if(d.status==='entregada')return'p-state-review'
+ if(d.status==='en_curso')return'p-state-active'
+ if(d.status==='cancelada')return'p-state-archived'
+ return'p-state-paused'
+}
+function renderDelegationsCard({state:s,esc,icon},filterProjectId=null){
+ const base=(s.delegated_tasks||[]).filter(d=>!filterProjectId||d.project_id===filterProjectId)
+ const f=filterProjectId?'all':(focusState.delegateFilter||'all')
+ const list=base.filter(d=>f==='all'||d.agent_slug===f)
+ const tz=s.profile.timezone||'America/Lima'
+ const agentChips=[['all','Todos'],['dots','Dots'],['muse','Muse']]
+ return `<section class="pane delegations-card">
+  <header>
+    <div><h2>Encargos a agentes</h2><small class="muted">Dots, Muse y otros agentes reportan aquí sin copiar conversaciones.</small></div>
+    ${!filterProjectId?`<div class="segz">${agentChips.map(([k,l])=>`<button data-z="del-filter" data-id="${k}" aria-pressed="${f===k}">${l}</button>`).join('')}</div>`:''}
+  </header>
+  ${list.length?`<div class="mini-list">${list.slice(0,12).map(d=>{
+    const stLabel=d.owner_reviewed?'Revisado por Marco':(DELEGATION_STATUS_LABELS[d.status]||d.status)
+    const proj=(s.catalog||[]).find(p=>p.id===d.project_id)?.name
+    const when=d.last_event_at||d.updated_at
+    return `<div class="mini-item delegation-row">
+      <div class="growz">
+        <div class="item-top"><span class="p-badge ${delegationBadgeCls(d)}"><i class="dot"></i>${esc(stLabel)}</span><span class="pill-agent">${esc(d.agent_slug)}</span>${proj?`<small>${esc(proj)}</small>`:'<small>Personal</small>'}</div>
+        <strong>${esc(d.title)}</strong>
+        ${d.progress_summary?`<p class="muted prose">${esc(d.progress_summary)}</p>`:''}
+        ${d.blocker_or_decision?`<p class="blocker-note">Bloqueo/decisión: ${esc(d.blocker_or_decision)}</p>`:''}
+        <small>Último informe: ${esc(formatLocalDateTime(when,tz))}${d.progress_pct!==null&&d.progress_pct!==undefined?` · ${d.progress_pct}%`:''}${d.next_step?` · Siguiente: ${esc(d.next_step)}`:''} · Cliente: ${esc(d.authenticated_client)}</small>
+      </div>
+      <div class="delegation-actions">
+        ${d.result_url?`<a class="btn" href="${esc(d.result_url)}" target="_blank" rel="noopener noreferrer">Resultado ${icon('arrow-up-right')}</a>`:''}
+        <button class="btn" data-orch="delegate-timeline" data-id="${esc(d.id)}">Cronología</button>
+        ${d.status==='entregada'&&!d.owner_reviewed?`<button class="btn primary" data-orch="delegate-review" data-id="${esc(d.id)}" data-reviewed="1">Marcar revisado</button>`:''}
+      </div>
+    </div>`
+  }).join('')}</div>`:`<p class="noitems">${s.loaded_from_cloud?'Aún no hay encargos reportados por agentes externos. Vincula Dots o Muse desde Conexiones.':'Inicia sesión para ver tus encargos a agentes.'}</p>`}
+ </section>`
+}
+function renderTodayUnified({state:s,esc,icon},today){
+ const tz=s.profile.timezone||'America/Lima'
+ const origin=focusState.todayOrigin||'all'
+ const rows=[]
+ for(const e of s.calendar_events||[]){
+   if(e.status==='cancelled')continue
+   const sd=localDateString(e.start_at,tz),ed=localDateString(new Date(Date.parse(e.end_at)-1),tz)
+   if(sd<=today&&ed>=today)rows.push({origin:'agenda',temporal:'previsto',title:e.title,when:e.start_at,detail:e.all_day?'Todo el día':formatLocalTime(e.start_at,tz)})
+ }
+ for(const t of s.tasks||[]){
+   if(t.status==='cancelled'||t.status==='done'||!t.due_at)continue
+   if(localDateString(t.due_at,tz)===today)rows.push({origin:'tareas',temporal:'vence',title:t.title,when:t.due_at,detail:t.project_id?((s.catalog||[]).find(p=>p.id===t.project_id)?.name||'Proyecto'):'Personal'})
+ }
+ for(const r of s.daily_activity||[]){
+   if(r.activity_date!==today)continue
+   const o=r.source_type==='external_agent'?'encargos':r.source_type==='watch'?'vigilancias':(r.source_type==='github'||r.source_type==='manual'||r.source_type==='zafiro')?'proyectos':'tareas'
+   rows.push({origin:o,temporal:'realizado',title:r.title,when:r.occurred_at,detail:[r.actor,r.evidence_status==='proposed'?'propuesta':''].filter(Boolean).join(' · ')})
+ }
+ for(const w of s.web_watch_results||[]){
+   if(localDateString(w.first_seen_at,tz)===today&&w.change_kind!=='baseline'){
+     rows.push({origin:'vigilancias',temporal:'realizado',title:w.title,when:w.first_seen_at,detail:w.entity||w.deadline_text||'Hallazgo nuevo',url:w.direct_url})
+   }
+ }
+ const filtered=rows.filter(r=>origin==='all'||r.origin===origin).sort((a,b)=>Date.parse(a.when)-Date.parse(b.when))
+ const filters=[['all','Todo'],['agenda','Agenda'],['tareas','Tareas'],['proyectos','Proyectos'],['encargos','Encargos'],['vigilancias','Vigilancias']]
+ const tBadge={previsto:['Previsto','p-state-paused'],vence:['Vence','p-state-review'],realizado:['Realizado','p-state-done']}
+ return `<section class="pane today-unified">
+  <header>
+    <div><h2>¿Qué tengo y qué hice hoy?</h2><small class="muted">${esc(today)} · ${esc(tz)}${s.activity_reliable_from?` · Bitácora fiable desde ${esc(s.activity_reliable_from)}`:''}</small></div>
+    <div class="segz origin-seg">${filters.map(([k,l])=>`<button data-z="today-origin" data-id="${k}" aria-pressed="${origin===k}">${l}</button>`).join('')}</div>
+  </header>
+  ${filtered.length?`<div class="mini-list">${filtered.slice(0,18).map(r=>{
+    const [lbl,cls]=tBadge[r.temporal]||['Registro','p-state-unknown']
+    return `<div class="mini-item"><div class="growz"><div class="item-top"><span class="p-badge ${cls}"><i class="dot"></i>${lbl}</span><small>${esc(r.origin)} · ${esc(formatLocalTime(r.when,tz))}</small></div><strong>${esc(r.title)}</strong>${r.detail?`<small>${esc(r.detail)}</small>`:''}</div>${r.url?`<a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Abrir ${icon('arrow-up-right')}</a>`:''}</div>`
+  }).join('')}</div>`:`<p class="noitems">Sin registros para este filtro hoy en Zafiro.</p>`}
+ </section>`
+}
 export function home(ctx){
- const {state:s,esc,icon,projects}=ctx
+ const {state:s,esc,icon}=ctx
  const now=new Date(),tz=s.profile.timezone,day=localDateString(now,tz)
  const h=Number(new Intl.DateTimeFormat('es-PE',{timeZone:tz,hour:'2-digit',hourCycle:'h23'}).format(now))
  const greet=h<12?'Buenos días':h<19?'Buenas tardes':'Buenas noches'
@@ -98,8 +176,10 @@ export function home(ctx){
    <div class="folio"><i></i>${monthName(day,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
    <h1>${greet}, ${esc(name)}<em>.</em></h1>
    <p>${s.loaded_from_cloud?(open.length===1?'Tienes una tarea pendiente':open.length?'Tienes '+open.length+' tareas pendientes':'Estás al día con tus tareas')+' y '+s.memories.length+' '+(s.memories.length===1?'recuerdo guardado.':'recuerdos guardados.'):'Tu agenda, tus proyectos y tu memoria en un solo lugar.'}</p>
-   <div class="quickz"><button data-z="new-task" class="btn primary">${icon('plus')} Nueva tarea</button><button data-orch="new-memory" class="btn">${icon('brain')} Guardar recuerdo</button></div>
+   <div class="quickz"><button data-z="new-task" class="btn primary">${icon('plus')} Nueva tarea</button><button data-orch="new-memory" class="btn">${icon('brain')} Guardar recuerdo</button><button data-orch="log-progress" class="btn">${icon('activity')} Registrar avance</button></div>
  </section>
+ ${s.loaded_from_cloud?renderTodayUnified(ctx,day):''}
+ ${s.loaded_from_cloud?renderDelegationsCard(ctx):''}
  ${picker(ctx)}
  <div class="underz"><section class="pane"><header><h2>Mis tareas</h2><button class="linkz" data-orch="go" data-target="todo">Ver todas ${icon('arrow-right')}</button></header>
  ${s.loaded_from_cloud?taskList(ctx,open.slice(0,4)):`<button class="tinylock" data-orch="owner-login">${icon('lock')} Inicia sesión para ver tus tareas personales.</button>`}
@@ -161,6 +241,9 @@ export function wirePersonal({context,render,compact,closeDialog,mutateCloud,ann
   if(z==='prev'||z==='next'){moveMonth(z==='next'?1:-1);return redraw()}
   if(z==='reveal'){focusState.day=id;switchSection('agenda');document.querySelector('[data-mode=monthly]')?.click();return}
   if(z==='task-filter'){focusState.taskFilter=id;return render()}
+  if(z==='today-origin'){focusState.todayOrigin=id;return render()}
+  if(z==='del-filter'){focusState.delegateFilter=id;return render()}
+  if(z==='proj-day-today'){focusState.projDay=today;return render()}
   if(z==='detail'){
    const e=entries(ctx).filter(e=>e.day<=focusState.day&&e.end>=focusState.day)[Number(index)]
    if(!e)return
@@ -225,20 +308,57 @@ export function wirePersonal({context,render,compact,closeDialog,mutateCloud,ann
 
 export function cloudProjects({state:s,icon,esc}){
  if(!s.loaded_from_cloud)return lockCard(icon,'Mi catálogo de proyectos','Inicia sesión para ver las fichas de la nube.')
+ const tz=s.profile.timezone||'America/Lima'
+ const today=localDateString(new Date(),tz)
+ const pickedDay=focusState.projDay||today
+ focusState.projDay=pickedDay
  const list=s.catalog||[]
- return `<div class="rowz"><label class="zfind">${icon('search')}<input id="find-recall" type="search" aria-label="Buscar un proyecto" placeholder="Buscar un proyecto"></label>
+ const dayLog=(s.daily_activity||[]).filter(r=>r.scope==='project'&&r.activity_date===pickedDay)
+ const projById=new Map(list.map(p=>[p.id,p]))
+ return `<section class="pane proj-today">
+   <header>
+     <div>
+       <h2>Mi trabajo de hoy (${esc(pickedDay)})</h2>
+       <small class="muted">${s.activity_reliable_from?`Bitácora diaria fiable desde ${esc(s.activity_reliable_from)}. Un día sin registro no significa falta de trabajo.`:'Aún no hay bitácora diaria registrada.'}</small>
+     </div>
+     <div class="quick-row">
+       <input type="date" id="proj-day-picker" aria-label="Fecha de bitácora" value="${esc(pickedDay)}">
+       <button class="btn" data-z="proj-day-today">Hoy</button>
+       <button class="btn primary" data-orch="log-progress">${icon('plus')} Registrar avance</button>
+     </div>
+   </header>
+   ${dayLog.length?`<div class="mini-list">${dayLog.map(r=>{
+     const p=projById.get(r.project_id)
+     return `<div class="mini-item"><div class="growz"><div class="item-top"><span class="p-badge ${r.evidence_status==='proposed'?'p-state-review':'p-state-done'}"><i class="dot"></i>${r.evidence_status==='proposed'?'Propuesta':'Confirmado'}</span><small>${esc(SOURCE_LABELS[r.source_type]||r.source_type)} · ${esc(r.actor)} · ${esc(formatLocalTime(r.occurred_at,tz))}</small></div><strong>${esc(r.title)}</strong>${r.summary?`<p class="muted prose">${esc(r.summary)}</p>`:''}${p?`<small>Proyecto: ${esc(p.name)}</small>`:''}</div></div>`
+   }).join('')}</div>`:`<p class="noitems">Sin avances registrados el ${esc(pickedDay)}. Usa «Registrar avance» para anotar diseño, reuniones o investigación sin commit.</p>`}
+ </section>
+ <div class="rowz"><label class="zfind">${icon('search')}<input id="find-recall" type="search" aria-label="Buscar un proyecto" placeholder="Buscar un proyecto"></label>
  <button class="btn" data-action="view" data-view="all">${icon('hard-drive')} Abrir fichas locales</button></div>
  <div class="zfields">${list.map(p=>{
    const st=projectStatus(p.status,p.archived===true)
    const langCls=cloudLangClass[p.primary_language]||''
    const langLabel=p.primary_language||'Proyecto'
+   const openTasks=(s.tasks||[]).filter(t=>t.project_id===p.id&&openTask(t))
+   const pToday=dayLog.filter(r=>r.project_id===p.id)
+   const pLast=(s.daily_activity||[]).find(r=>r.project_id===p.id)
+   const pDels=(s.delegated_tasks||[]).filter(d=>d.project_id===p.id&&d.status!=='cancelada')
+   const nextStep=(Array.isArray(p.next_steps)&&p.next_steps[0])||(openTasks[0]?.title)||''
    return `<article class="pane recall cloud-card">
    <div class="cover cloud-cover"><img src="recursos/paisaje-${cover(p)}.webp" alt="" loading="lazy"><span class="private cloud-vis">${icon(p.visibility==='private'?'lock':'globe')}${p.visibility==='private'?'Privado':'Público'}</span><a class="icon cover-link" href="https://github.com/ilusionist21/${encodeURIComponent(p.name)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir ${esc(p.name)} en GitHub">${icon('arrow-up-right')}</a></div>
    <div class="cloud-body">
      <div class="cloud-meta"><span class="p-badge p-state-${st.key}"><i class="dot"></i>${esc(st.label)}</span><span class="language ${langCls}"><i class="dot"></i>${esc(langLabel)}</span></div>
      <h2>${esc(p.name)}</h2>
      <p class="zbody">${esc(p.short_description||'Sin descripción')}</p>
-     <button class="linkz lower" data-z="new-task" data-project="${esc(p.id)}">${icon('plus')} Añadir tarea</button>
+     <div class="cloud-details">
+       <small><b>Hoy:</b> ${pToday.length?esc(pToday.length+' registro(s)'):'Sin registro'}</small>
+       <small><b>Último avance:</b> ${pLast?esc(formatLocalDateTime(pLast.occurred_at,tz)):(p.last_github_activity?esc(formatLocalDateTime(p.last_github_activity,tz)):'Sin datos')}</small>
+       <small><b>Pendientes:</b> ${openTasks.length}${pDels.length?` · <b>Agentes:</b> ${pDels.length}`:''}</small>
+       ${nextStep?`<small><b>Siguiente paso:</b> ${esc(nextStep)}</small>`:''}
+     </div>
+     <div class="quick-row lower">
+       <button class="linkz" data-z="new-task" data-project="${esc(p.id)}">${icon('plus')} Tarea</button>
+       <button class="linkz" data-orch="log-progress" data-project="${esc(p.id)}">${icon('activity')} Avance</button>
+     </div>
    </div>
    </article>`
  }).join('')}</div>

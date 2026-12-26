@@ -1,7 +1,9 @@
-import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=10'
+import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=11'
 import { confirmAction } from './avisos.js?v=2'
 export const mcpUrl='https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/proyectos-mcp'
+const reportsApiUrl='https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/orchestrator-api/agents/reports'
 const api=mcpUrl.replace('proyectos-mcp','zafiro-acceso')
+const AGENT_BASE_PROMPT='Cuando Marco te encargue una tarea, regístrala en Zafiro al empezar, aunque la hayas recibido en este chat. Conserva la referencia que te devuelva. Informa con esa misma referencia cuando avances, te bloquees, necesites una decisión o termines. Resume lo que hiciste, lo que falta y el enlace al resultado si existe. Si Zafiro no confirma la recepción, conserva el mismo identificador de informe para el reintento y di que está pendiente. No afirmes que informaste sin acuse. No envíes conversaciones, contraseñas ni información ajena al encargo.'
 const $=id=>document.getElementById(id)
 let timer,expiration,ticketTime
 export function accessGate(open){
@@ -83,9 +85,31 @@ export function connections(){
  <label><input type="checkbox" name="scope" value="memory.read" checked> Leer memoria</label>
  <label><input type="checkbox" name="scope" value="memory.write"> Guardar memoria</label>
  <label><input type="checkbox" name="scope" value="agents.read"> Ver estado de agentes</label>
+ <label><input type="checkbox" name="scope" value="automations.read"> Consultar vigilancias web</label>
+ <label><input type="checkbox" name="scope" value="delegations.report"> Informar encargos propios (mínimo privilegio)</label>
  <button class="btn" type="submit">Crear clave MCP</button></form>
  <div id="clientResult" hidden><p>Copia la clave ahora. Solo se muestra una vez.</p><div class="linkrow"><code id="newToken" class="mcpurl"></code><button class="btn" id="copyToken">Copiar clave</button><button class="btn" id="hideToken">Ocultar</button></div></div>
  <p id="clientNotice" role="status"></p><div id="clientList"></div>
+ </section>
+ <section class="pane mcp-pane" id="external-agents-bridge"><div class="entry-flag"><b></b> Puente externo · Dots y Muse</div><h2>Agentes externos (reporte de encargos)</h2>
+ <p>Usa una clave mínima exclusiva (<code>delegations.report</code>): permite que Dots o Muse registren y actualicen sus propios encargos sin leer tu catálogo privado, agenda ni memoria.</p>
+ <div class="linkrow"><code class="mcpurl" id="reportsEndpoint">${reportsApiUrl}</code><button class="btn" id="copyReportsUrl">Copiar URL API</button></div>
+ <div class="bridge-grid" id="externalAgentCards">
+   <article class="sub-card">
+     <div class="card-head"><strong>Dots (OpenAI)</strong><span class="p-badge p-state-unknown" data-agent-badge="dots"><i class="dot"></i>Sin vincular</span></div>
+     <p class="muted prose">Vía: servidor MCP remoto Streamable HTTP (plugin personalizado). Requiere confirmar plataforma/OAuth si tu cliente no admite cabecera Bearer directa.</p>
+     <button type="button" class="btn primary" data-issue-agent="dots">Crear clave mínima para Dots</button>
+   </article>
+   <article class="sub-card">
+     <div class="card-head"><strong>Muse (Meta)</strong><span class="p-badge p-state-unknown" data-agent-badge="muse"><i class="dot"></i>Sin vincular</span></div>
+     <p class="muted prose">Vía: conector personalizado Streamable HTTP (<code>Authorization: Bearer</code> en bóveda o <code>settings.json</code> en Muse Code) o POST HTTP a la ruta de informes.</p>
+     <button type="button" class="btn primary" data-issue-agent="muse">Crear clave mínima para Muse</button>
+   </article>
+ </div>
+ <div class="prompt-box">
+   <div class="card-head"><strong>Instrucción base persistente para cada agente</strong><button type="button" class="btn" id="copyAgentPrompt">Copiar instrucción</button></div>
+   <p class="muted prose" id="agentBasePrompt">${AGENT_BASE_PROMPT}</p>
+ </div>
  </section></div>`
 }
 async function draw(canvas,text){
@@ -141,12 +165,36 @@ export function mountConnections(announce){
    }catch(e){clock.textContent=e.message}
    finally{issue.disabled=false}
  }
- function copy(id){return async()=>{try{await navigator.clipboard.writeText($(id).textContent);announce(id==='endpoint'?'Enlace copiado':'Clave copiada','success')}catch{announce('Selecciona y copia el texto manualmente.','warning')}}}
- $('copyUrl').onclick=copy('endpoint');$('copyToken').onclick=copy('newToken')
+ function copy(id){return async()=>{try{await navigator.clipboard.writeText($(id).textContent);announce(id==='endpoint'?'Enlace MCP copiado':id==='reportsEndpoint'?'URL API copiada':id==='agentBasePrompt'?'Instrucción copiada':'Clave copiada','success')}catch{announce('Selecciona y copia el texto manualmente.','warning')}}}
+ $('copyUrl').onclick=copy('endpoint');$('copyToken').onclick=copy('newToken');$('copyReportsUrl').onclick=copy('reportsEndpoint');$('copyAgentPrompt').onclick=copy('agentBasePrompt')
  $('hideToken').onclick=()=>{$('newToken').textContent='';$('clientResult').hidden=true}
+ document.querySelectorAll('[data-issue-agent]').forEach(btn=>{
+   btn.onclick=async()=>{
+     const agent=btn.dataset.issueAgent
+     btn.disabled=true
+     try{
+       const r=await rpc('create',{name:agent,preset:'external_agent'})
+       if(!visible())return
+       $('newToken').textContent=r.bearer;$('clientResult').hidden=false
+       $('clientResult').scrollIntoView({block:'center'})
+       notice.textContent=`Clave mínima creada para ${agent} (solo delegations.report). Cópiala ahora.`
+       await list()
+     }catch(e){notice.textContent=e.message;announce(e.message,'error')}
+     finally{btn.disabled=false}
+   }
+ })
  async function list(){
    const {items}=await rpc('clients')
    if(!visible())return
+   for(const target of ['dots','muse']){
+     const badge=document.querySelector(`[data-agent-badge="${target}"]`)
+     if(!badge)continue
+     const matches=items.filter(it=>String(it.client_name).startsWith(target+'-'))
+     const reported=matches.some(it=>Number(it.reports_count||0)>0)
+     if(reported){badge.className='p-badge p-state-done';badge.innerHTML='<i class="dot"></i>Primer informe recibido'}
+     else if(matches.length>0){badge.className='p-badge p-state-review';badge.innerHTML='<i class="dot"></i>Conectado (sin informes)'}
+     else{badge.className='p-badge p-state-unknown';badge.innerHTML='<i class="dot"></i>Sin vincular'}
+   }
    const box=$('clientList');box.replaceChildren()
    const syncNames={available_for_query:'Disponible para consulta',context_retrieved:'Contexto recuperado',confirmed:'Confirmado',pending_update:'Pendiente',sent:'Enviado',sync_error:'Error'}
    for(const item of items){
@@ -154,10 +202,13 @@ export function mountConnections(announce){
      row.className='mcp-client'
      title.textContent=item.client_name+(item.max_privacy_level==='private'?' · Privado':'')
      const used=item.last_used_at?new Date(item.last_used_at).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'}):'Sin actividad'
+     const ackSeq=Number(item.last_confirmed_seq||0)
      const sync=syncNames[item.sync_status]||item.sync_status||'Sin registro'
+     const channel=item.supports_direct_push?'Recibe avisos automáticos':'Consulta al abrir sesión'
      const pending=Number(item.pending_events_count||0)
+     const repTxt=Number(item.reports_count||0)>0?` · Informes recibidos: ${item.reports_count}`:''
      const scopes=Array.isArray(item.scopes)?item.scopes.join(', '):''
-     meta.textContent=`Última consulta: ${used} · ${sync} · Pendientes: ${pending} · Permisos: ${scopes}`
+     meta.textContent=`${channel} · Última consulta: ${used} · Confirmado: #${ackSeq} · ${sync} · Pendientes: ${pending}${repTxt} · Permisos: ${scopes}`
      meta.style.display='block';meta.style.opacity='0.78'
      info.append(title,meta);row.append(info)
      if(item.revocable){

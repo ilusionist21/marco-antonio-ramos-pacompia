@@ -1,5 +1,5 @@
-import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=11'
-import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=9'
+import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=12'
+import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=10'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
 import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
 
@@ -20,14 +20,14 @@ import {
   loginOwnerSession,
   logoutOwnerSession,
   savePendingOps,
-} from './orchestrator-store.js?v=10'
+} from './orchestrator-store.js?v=11'
 import {
   renderAgendaView,
   renderAICenterView,
   renderNotificationsView,
   renderAutomationsView,
   renderSettingsView,
-} from './control-views.js?v=11'
+} from './control-views.js?v=12'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
@@ -853,6 +853,9 @@ document.addEventListener('change', event => {
     p.tasks[el.dataset.check].done = el.checked
     const saved = refreshProject(p, undefined, 'el estado de la tarea')
     if (!saved) announce('No se pudo guardar el cambio de la tarea en este navegador. Reintenta o descarga una copia.', 'error')
+  } else if (el.id === 'proj-day-picker') {
+    focusState.projDay = el.value
+    render()
   } else if (el.matches('#filter-fields select, #sort')) render()
 })
 dialog.addEventListener('submit', event => {
@@ -1334,6 +1337,100 @@ document.addEventListener('click', async event => {
         successMsg: 'Regla actualizada en el servidor.',
       })
       break
+    case 'log-progress': {
+      const preProj = el.dataset.project || ''
+      compact('Registrar avance de proyecto', `<form id="orch-progress-form" class="settings-form">
+        <label>Proyecto<select name="project_id" required>${(orchState.catalog || []).map(p => `<option value="${esc(p.id)}" ${preProj === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+        <label>Resumen del avance (diseño, reunión, investigación)<textarea name="summary" rows="3" maxlength="600" required></textarea></label>
+        <label>Tipo de evidencia<select name="evidence_status"><option value="confirmed">Hecho confirmado</option><option value="proposed">Propuesta</option></select></label>
+        <button class="btn primary" type="submit">${icon('save')}Guardar en bitácora</button>
+      </form>`)
+      break
+    }
+    case 'delegate-review': {
+      await mutateCloud('/delegations/review', {
+        method: 'POST',
+        body: { id: el.dataset.id, reviewed: el.dataset.reviewed === '1' },
+        summary: 'Marcar encargo revisado',
+        successMsg: 'Encargo marcado como revisado por ti.',
+      })
+      break
+    }
+    case 'delegate-timeline': {
+      const id = el.dataset.id
+      const del = (orchState.delegated_tasks || []).find(d => d.id === id)
+      const reps = (orchState.external_agent_reports || []).filter(r => r.delegation_id === id).sort((a, b) => (b.event_seq || 0) - (a.event_seq || 0))
+      compact(del ? `Cronología · ${esc(del.title)}` : 'Cronología', reps.length
+        ? `<div class="mini-list">${reps.map(r => `<div class="mini-item"><div class="growz"><strong>#${r.event_seq} · ${esc(r.status)}${r.is_late ? ' (atrasado, sin retroceso)' : ''}</strong><small>Suceso: ${esc(r.occurred_at)} · Recibido: ${esc(r.received_at)}</small>${r.summary ? `<p class="muted prose">${esc(r.summary)}</p>` : ''}${r.blocker_or_decision ? `<p class="blocker-note">${esc(r.blocker_or_decision)}</p>` : ''}${r.result_url ? `<a class="linkz" target="_blank" rel="noopener noreferrer" href="${esc(r.result_url)}">Abrir resultado</a>` : ''}</div></div>`).join('')}</div>`
+        : '<p class="muted">Sin informes detallados registrados.</p>')
+      break
+    }
+    case 'watch-preview': {
+      const wf = $('#orch-watch-form')
+      if (!wf) break
+      const fd = new FormData(wf)
+      const kws = String(fd.get('keywords') || '').split(',').map(s => s.trim()).filter(Boolean)
+      try {
+        const prev = await apiRequest('/watches/preview', {
+          method: 'POST',
+          body: {
+            url: String(fd.get('url') || ''),
+            alias: String(fd.get('alias') || '') || undefined,
+            filters: kws.length ? { keywords: kws } : {},
+            include_current: fd.get('include_current') === '1',
+            frequency_minutes: Number(fd.get('frequency_minutes') || 360),
+            destination: String(fd.get('destination') || 'panel'),
+          },
+        })
+        const box = $('#watch-preview-box')
+        if (box) {
+          box.hidden = false
+          box.textContent = `Dominio: ${prev.domain} · Alias: ${prev.alias} · Cada ${prev.frequency_minutes} min · Destino: ${prev.destination === 'panel_whatsapp' ? 'Panel + WhatsApp' : 'Panel privado'} · Filtros: ${kws.length ? kws.join(', ') : 'ninguno (no se inventan)'} · Próxima: ${prev.next_run_at}`
+        }
+      } catch (err) {
+        announce(err.message || 'URL no válida.', 'error')
+      }
+      break
+    }
+    case 'watch-save-source': {
+      const wf = $('#orch-watch-form')
+      if (!wf) break
+      const fd = new FormData(wf)
+      await mutateCloud('/sources', {
+        method: 'POST',
+        body: { url: String(fd.get('url') || ''), alias: String(fd.get('alias') || '') },
+        summary: 'Guardar fuente',
+        successMsg: 'Fuente guardada (sin activar vigilancia).',
+      })
+      break
+    }
+    case 'watch-toggle':
+      await mutateCloud('/watches', {
+        method: 'PATCH',
+        body: { id: el.dataset.id, enabled: el.dataset.enabled === '1', has_history: el.dataset.history === '1' },
+        summary: 'Cambiar estado de vigilancia',
+        successMsg: el.dataset.enabled === '1' ? 'Vigilancia reactivada.' : 'Vigilancia en pausa (hallazgos conservados).',
+      })
+      break
+    case 'watch-run':
+      el.disabled = true
+      await mutateCloud('/watches/run', {
+        method: 'POST',
+        body: { id: el.dataset.id },
+        summary: 'Revisar vigilancia ahora',
+        successMsg: 'Revisión ejecutada.',
+      })
+      el.disabled = false
+      break
+    case 'watch-del': {
+      const ok = await confirmAction({ title: '¿Eliminar esta vigilancia?', text: 'Se eliminarán la regla y sus resultados guardados.', confirmText: 'Eliminar', cancelText: 'Cancelar', tone: 'danger' })
+      if (!ok) break
+      await mutateCloud(`/watches?id=${encodeURIComponent(el.dataset.id)}`, { method: 'DELETE', summary: 'Eliminar vigilancia', successMsg: 'Vigilancia eliminada.' })
+      break
+    }
+    case 'source-del':
+      await mutateCloud(`/sources?id=${encodeURIComponent(el.dataset.id)}`, { method: 'DELETE', summary: 'Eliminar fuente', successMsg: 'Fuente eliminada.' })
+      break
     case 'export-all': {
       let payload
       if (hasActiveOwnerSession()) {
@@ -1471,6 +1568,37 @@ document.addEventListener('submit', async event => {
       },
       summary: `Crear automatización ${fd.get('name')}`,
       successMsg: 'Automatización guardada en Supabase.',
+    })
+  } else if (form.id === 'orch-progress-form') {
+    event.preventDefault()
+    const fd = new FormData(form)
+    closeDialog()
+    await mutateCloud('/projects/progress', {
+      method: 'POST',
+      body: {
+        project_id: String(fd.get('project_id') || ''),
+        summary: String(fd.get('summary') || ''),
+        evidence_status: String(fd.get('evidence_status') || 'confirmed'),
+      },
+      summary: 'Registrar avance',
+      successMsg: 'Avance guardado en la bitácora diaria.',
+    })
+  } else if (form.id === 'orch-watch-form') {
+    event.preventDefault()
+    const fd = new FormData(form)
+    const kws = String(fd.get('keywords') || '').split(',').map(s => s.trim()).filter(Boolean)
+    await mutateCloud('/watches', {
+      method: 'POST',
+      body: {
+        url: String(fd.get('url') || ''),
+        alias: String(fd.get('alias') || '') || undefined,
+        filters: kws.length ? { keywords: kws } : {},
+        include_current: fd.get('include_current') === '1',
+        frequency_minutes: Number(fd.get('frequency_minutes') || 360),
+        destination: String(fd.get('destination') || 'panel'),
+      },
+      summary: 'Crear vigilancia web',
+      successMsg: 'Vigilancia creada (esperando primera lectura).',
     })
   } else if (form.id === 'orch-proactive-form') {
     event.preventDefault()

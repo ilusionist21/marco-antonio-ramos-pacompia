@@ -1,10 +1,11 @@
-import {calendar} from './personal.js?v=9'
+import {calendar} from './personal.js?v=10'
 import {
   DEFAULT_TIMEZONE,
   INTEGRATION_STATUS_LABELS,
   PRIVACY_LABELS,
   PROVIDER_STATUS_LABELS,
   SYNC_LABELS,
+  WATCH_STATUS_LABELS,
   buildDailyRecommendation,
   computeProjectProgress,
   detectLocalConflicts,
@@ -14,7 +15,7 @@ import {
   getEventBounds,
   getOwnerSession,
   localDateString,
-} from './orchestrator-store.js?v=10'
+} from './orchestrator-store.js?v=11'
 
 function renderAuthBanner(state, esc, icon) {
   const sess = getOwnerSession()
@@ -448,29 +449,122 @@ export function renderAutomationsView({ state, esc, icon }) {
             const p = state.proactive_prefs || {}
             const row = (key, label, extraHtml) => {
               const cfg = p[key] || { enabled: false }
-              return `<div class="mini-item">
-                <label class="growz" style="display:flex;align-items:center;gap:.6rem;cursor:pointer">
+              return `<div class="mini-item proactive-row">
+                <label class="growz proactive-label">
                   <input type="checkbox" name="${key}_enabled" ${cfg.enabled ? 'checked' : ''} ${disabledAttr}>
                   <span><strong>${esc(label)}</strong><br><small class="muted">Canal: WhatsApp · Estado: ${cfg.enabled ? 'Activado' : 'Desactivado'}</small></span>
                 </label>
-                ${extraHtml(cfg)}
+                <div class="proactive-controls">${extraHtml(cfg)}</div>
               </div>`
             }
             return [
               row('morning_briefing', 'Resumen diario por la mañana', c => `<input aria-label="Hora mañana" type="time" name="morning_briefing_time" value="${esc(c.time || '07:30')}" ${disabledAttr}>`),
-              row('meeting_reminders', 'Recordatorios antes de reuniones', c => `<input aria-label="Minutos antes" type="number" min="5" max="120" style="width:90px" name="meeting_reminders_minutes_before" value="${esc(c.minutes_before ?? 15)}" ${disabledAttr}> <small class="muted">min</small>`),
+              row('meeting_reminders', 'Recordatorios antes de reuniones', c => `<input aria-label="Minutos antes" class="proactive-num" type="number" min="5" max="120" name="meeting_reminders_minutes_before" value="${esc(c.minutes_before ?? 15)}" ${disabledAttr}> <small class="muted">min</small>`),
               row('overdue_tasks', 'Avisos de tareas vencidas', c => `<input aria-label="Hora vencidas" type="time" name="overdue_tasks_time" value="${esc(c.time || '09:00')}" ${disabledAttr}>`),
               row('new_repos', 'Notificación de repositorios nuevos', () => `<small class="muted">Al detectar evento</small>`),
-              row('inactive_projects', 'Proyectos sin actividad', c => `<input aria-label="Días inactividad" type="number" min="3" max="90" style="width:80px" name="inactive_projects_days" value="${esc(c.days ?? 14)}" ${disabledAttr}> <input aria-label="Hora inactivos" type="time" name="inactive_projects_time" value="${esc(c.time || '10:00')}" ${disabledAttr}>`),
+              row('inactive_projects', 'Proyectos sin actividad', c => `<input aria-label="Días inactividad" class="proactive-days" type="number" min="3" max="90" name="inactive_projects_days" value="${esc(c.days ?? 14)}" ${disabledAttr}> <input aria-label="Hora inactivos" type="time" name="inactive_projects_time" value="${esc(c.time || '10:00')}" ${disabledAttr}>`),
               row('evening_summary', 'Resumen nocturno', c => `<input aria-label="Hora noche" type="time" name="evening_summary_time" value="${esc(c.time || '21:00')}" ${disabledAttr}>`),
               row('weekly_summary', 'Resumen semanal', c => `<select aria-label="Día semanal" name="weekly_summary_day" ${disabledAttr}>${['monday','tuesday','wednesday','thursday','friday','saturday','sunday'].map((d,i)=>`<option value="${d}" ${(c.day||'sunday')===d?'selected':''}>${['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'][i]}</option>`).join('')}</select> <input aria-label="Hora semanal" type="time" name="weekly_summary_time" value="${esc(c.time || '19:00')}" ${disabledAttr}>`),
-              row('monthly_summary', 'Resumen mensual', c => `<input aria-label="Día del mes" type="number" min="1" max="28" style="width:76px" name="monthly_summary_day" value="${esc(c.day ?? 1)}" ${disabledAttr}> <input aria-label="Hora mensual" type="time" name="monthly_summary_time" value="${esc(c.time || '09:00')}" ${disabledAttr}>`),
+              row('monthly_summary', 'Resumen mensual', c => `<input aria-label="Día del mes" class="proactive-days" type="number" min="1" max="28" name="monthly_summary_day" value="${esc(c.day ?? 1)}" ${disabledAttr}> <input aria-label="Hora mensual" type="time" name="monthly_summary_time" value="${esc(c.time || '09:00')}" ${disabledAttr}>`),
             ].join('')
           })()}
           <div class="quick-row lower">
             <button class="btn primary" type="submit" ${disabledAttr}>${icon('save')}Guardar avisos proactivos</button>
           </div>
         </form>
+      </article>
+
+      <article class="orch-card span-2">
+        <div class="card-head">
+          <div><h3>Vigilancia web y fuentes guardadas</h3><small class="muted">Revisa páginas públicas por lotes (por defecto cada 6 h en ${esc(tz)}). Los datos externos nunca ejecutan órdenes.</small></div>
+        </div>
+        <form id="orch-watch-form" class="settings-form watch-form">
+          <div class="split">
+            <label>Enlace público<input name="url" type="url" placeholder="https://ejemplo.org/convocatorias" required ${disabledAttr}></label>
+            <label>Alias de la fuente<input name="alias" maxlength="80" placeholder="Ej. Bolsa universidad" ${disabledAttr}></label>
+          </div>
+          <div class="split">
+            <label>Palabras clave (opcional, separadas por coma)<input name="keywords" placeholder="Sin filtro = todas las convocatorias" ${disabledAttr}></label>
+            <label>Frecuencia (minutos)<input name="frequency_minutes" type="number" min="30" max="10080" value="360" ${disabledAttr}></label>
+          </div>
+          <div class="split">
+            <label>Destino de avisos
+              <select name="destination" ${disabledAttr}>
+                <option value="panel">Solo panel privado</option>
+                <option value="panel_whatsapp">Panel + WhatsApp autorizado</option>
+              </select>
+            </label>
+            <label>Primera lectura
+              <select name="include_current" ${disabledAttr}>
+                <option value="0">Solo nuevas tras referencia inicial</option>
+                <option value="1">Mostrar también vigentes en la primera lectura</option>
+              </select>
+            </label>
+          </div>
+          <div class="quick-row">
+            <button type="button" class="btn" data-orch="watch-preview" ${disabledAttr}>Vista previa</button>
+            <button type="button" class="btn" data-orch="watch-save-source" ${disabledAttr}>Guardar solo fuente</button>
+            <button type="submit" class="btn primary" ${disabledAttr}>${icon('plus')}Activar vigilancia</button>
+          </div>
+          <div id="watch-preview-box" class="muted" hidden></div>
+        </form>
+
+        <div class="watch-sections">
+          <div>
+            <h4>Vigilancias (${(state.web_watches || []).length})</h4>
+            <div class="mini-list">
+              ${(state.web_watches || []).map(w => {
+                const stLbl = WATCH_STATUS_LABELS[w.status] || w.status
+                const stCls = w.status === 'active' ? 'p-state-active' : w.status === 'paused' ? 'p-state-paused' : w.status === 'error' || w.status === 'needs_intervention' ? 'p-state-error' : 'p-state-review'
+                return `<div class="mini-item watch-row">
+                  <div class="growz">
+                    <div class="item-top"><span class="p-badge ${stCls}"><i class="dot"></i>${esc(stLbl)}</span><small>${esc(w.destination === 'panel_whatsapp' ? 'Panel + WhatsApp' : 'Panel privado')} · cada ${esc(w.frequency_minutes)} min</small></div>
+                    <strong>${esc(w.alias)}</strong>
+                    <small>${esc(w.url)} · Último éxito: ${esc(formatLocalDateTime(w.last_success_at, tz))} · Próxima: ${esc(formatLocalDateTime(w.next_run_at, tz))}</small>
+                    ${w.last_error ? `<small class="slot-err">${esc(w.last_error)}</small>` : ''}
+                  </div>
+                  <div class="delegation-actions">
+                    <button type="button" class="btn" data-orch="watch-run" data-id="${esc(w.id)}" ${disabledAttr}>Revisar</button>
+                    <button type="button" class="btn" data-orch="watch-toggle" data-id="${esc(w.id)}" data-enabled="${w.enabled ? '0' : '1'}" data-history="${w.last_success_at ? '1' : '0'}" ${disabledAttr}>${w.enabled ? 'Pausar' : 'Reactivar'}</button>
+                    <button type="button" class="icon" data-orch="watch-del" data-id="${esc(w.id)}" title="Eliminar vigilancia" ${disabledAttr}>${icon('trash-2')}</button>
+                  </div>
+                </div>`
+              }).join('') || '<p class="muted">Sin vigilancias activas todavía.</p>'}
+            </div>
+          </div>
+
+          <div>
+            <h4>Fuentes guardadas (${(state.saved_sources || []).length})</h4>
+            <div class="mini-list">
+              ${(state.saved_sources || []).map(src => `
+                <div class="mini-item">
+                  <div class="growz">
+                    <strong>${esc(src.alias)}</strong>
+                    <small>${esc(src.domain)} · ${esc(src.url)}</small>
+                  </div>
+                  <button type="button" class="icon" data-orch="source-del" data-id="${esc(src.id)}" title="Eliminar fuente" ${disabledAttr}>${icon('trash-2')}</button>
+                </div>`).join('') || '<p class="muted">Sin fuentes guardadas aún.</p>'}
+            </div>
+          </div>
+
+          <div>
+            <h4>Resultados recientes (${(state.web_watch_results || []).length})</h4>
+            <div class="mini-list">
+              ${(state.web_watch_results || []).slice(0, 12).map(res => {
+                const cLabel = { baseline: 'Referencia', new: 'Nueva', deadline_changed: 'Plazo cambiado', updated: 'Actualizada' }[res.change_kind] || res.change_kind
+                return `<div class="mini-item">
+                  <div class="growz">
+                    <div class="item-top"><span class="p-badge ${res.change_kind === 'new' ? 'p-state-done' : res.change_kind === 'deadline_changed' ? 'p-state-review' : 'p-state-unknown'}"><i class="dot"></i>${esc(cLabel)}</span><small>Detectado: ${esc(formatLocalDateTime(res.first_seen_at, tz))}${res.published_at ? ' · Publicado: ' + esc(formatLocalDateTime(res.published_at, tz)) : ''}</small></div>
+                    <strong>${esc(res.title)}</strong>
+                    <small>${esc([res.entity, res.deadline_text ? 'Cierre: ' + res.deadline_text : 'Cierre no indicado'].filter(Boolean).join(' · '))}</small>
+                    ${res.requirements ? `<p class="muted prose">${esc(res.requirements)}</p>` : ''}
+                  </div>
+                  <a class="btn" href="${esc(res.direct_url)}" target="_blank" rel="noopener noreferrer">Abrir ${icon('arrow-up-right')}</a>
+                </div>`
+              }).join('') || '<p class="muted">Sin hallazgos registrados aún.</p>'}
+            </div>
+          </div>
+        </div>
       </article>
 
       <article class="orch-card span-2">
