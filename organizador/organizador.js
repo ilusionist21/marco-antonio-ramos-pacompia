@@ -1,5 +1,5 @@
-import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=10'
-import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=8'
+import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=11'
+import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=9'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
 import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
 
@@ -20,14 +20,14 @@ import {
   loginOwnerSession,
   logoutOwnerSession,
   savePendingOps,
-} from './orchestrator-store.js?v=9'
+} from './orchestrator-store.js?v=10'
 import {
   renderAgendaView,
   renderAICenterView,
   renderNotificationsView,
   renderAutomationsView,
   renderSettingsView,
-} from './control-views.js?v=10'
+} from './control-views.js?v=11'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
@@ -179,10 +179,12 @@ function age(date) {
 
 function nav() {
   const unread = orchState.notifications.filter(n => !n.read).length
-  const onlineAI = orchState.providers.filter(p => p.enabled && p.status === 'connected').length
+  const pool = orchState.gemini_pool
+  const onlineAI = pool ? Number(pool.available_count ?? 0) : orchState.providers.filter(p => p.enabled && p.status === 'connected').length
+  const totalAI = pool ? Number(pool.configured_count ?? 0) : orchState.providers.length
   const orchCounts = {
     notifications: unread || '',
-    'ai-center': `${onlineAI}/${orchState.providers.length}`,
+    'ai-center': totalAI ? `${onlineAI}/${totalAI}` : '',
   }
   orchCounts.todo=orchState.loaded_from_cloud ? orchState.tasks.filter(t=>!['done','cancelled'].includes(t.status)).length : ''
   if (!orchState.loaded_from_cloud) orchCounts['ai-center']=''
@@ -1216,6 +1218,19 @@ document.addEventListener('click', async event => {
         <button class="btn primary" type="submit">${icon('plus')}Guardar en servidor</button>
       </form>`)
       break
+    case 'toggle-gemini-slot': {
+      const slotKey = el.dataset.slotKey
+      const slotLabel = String(slotKey || '').replace(/^gemini-/, 'Gemini ')
+      const paused = el.dataset.paused === '1'
+      const clearInvalid = el.dataset.clearInvalid === '1'
+      await mutateCloud('/ai/gemini/slots/toggle', {
+        method: 'POST',
+        body: { slot_key: slotKey, paused, clear_invalid: clearInvalid },
+        summary: `${paused ? 'Pausar' : 'Reactivar'} ${slotLabel}`,
+        successMsg: paused ? `Clave ${slotLabel} pausada (los roles siguen intactos).` : `Clave ${slotLabel} reactivada en el turno.`,
+      })
+      break
+    }
     case 'toggle-agent':
       await mutateCloud('/ai/agents/toggle', {
         method: 'POST',
@@ -1249,8 +1264,8 @@ document.addEventListener('click', async event => {
       el.disabled = false
       if (res.ok) {
         announce(res.data?.ok
-          ? (res.data?.deterministic ? 'Sin API verificada; respaldo determinista activo.' : `Prueba exitosa en ${res.data.providerSlug} (${res.data.latencyMs} ms).`)
-          : (res.data?.message || 'Proveedor pendiente de secreto en servidor.'))
+          ? (res.data?.deterministic ? 'Sin API verificada; respaldo local activo.' : `Prueba exitosa en ${res.data.keyLabel || res.data.providerSlug} (${res.data.latencyMs} ms).`)
+          : (res.data?.message || res.data?.error || 'Proveedor pendiente de secreto en servidor.'))
       }
       break
     }

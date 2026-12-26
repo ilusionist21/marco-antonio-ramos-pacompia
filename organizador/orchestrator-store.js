@@ -76,6 +76,7 @@ export function defaultOrchestratorState() {
     },
     providers: [],
     agents: [],
+    gemini_pool: null,
     agent_sync_state: [],
     agent_usage: [],
     calendar_events: [],
@@ -389,6 +390,7 @@ export function applyCloudOverview(cloud, pendingOps = []) {
       }
     }),
     agent_sync_state: cloud.agent_sync_state || [],
+    gemini_pool: cloud.gemini_pool || null,
     agent_usage: cloud.agent_usage || [],
     calendar_events: (cloud.calendar_events || []).map(e => ({
       ...e,

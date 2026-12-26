@@ -1,4 +1,4 @@
-import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=9'
+import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=10'
 import { confirmAction } from './avisos.js?v=2'
 export const mcpUrl='https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/proyectos-mcp'
 const api=mcpUrl.replace('proyectos-mcp','zafiro-acceso')

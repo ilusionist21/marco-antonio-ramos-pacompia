@@ -1,4 +1,4 @@
-import {calendar} from './personal.js?v=8'
+import {calendar} from './personal.js?v=9'
 import {
   DEFAULT_TIMEZONE,
   INTEGRATION_STATUS_LABELS,
@@ -14,7 +14,7 @@ import {
   getEventBounds,
   getOwnerSession,
   localDateString,
-} from './orchestrator-store.js?v=9'
+} from './orchestrator-store.js?v=10'
 
 function renderAuthBanner(state, esc, icon) {
   const sess = getOwnerSession()
@@ -170,26 +170,135 @@ export function renderAgendaView({ state, projects, agendaMode = 'monthly', esc,
   </section>`
 }
 
+const GEMINI_SLOT_META = {
+  available: { label: 'Disponible', cls: 'p-state-active' },
+  cooldown: { label: 'En espera', cls: 'p-state-review' },
+  degraded: { label: 'Degradada', cls: 'p-state-review' },
+  paused: { label: 'Pausada', cls: 'p-state-paused' },
+  invalid: { label: 'Inválida', cls: 'p-state-error' },
+  duplicate: { label: 'Duplicada', cls: 'p-state-review' },
+  unconfigured: { label: 'Sin configurar', cls: 'p-state-unknown' },
+  retired: { label: 'Retirada', cls: 'p-state-archived' },
+}
+
+function slotCountLabel(today, total, lastAt) {
+  if ((total === null || total === undefined) || (Number(total) === 0 && !lastAt)) return 'Sin datos'
+  return `${Number(today ?? 0)} / ${Number(total ?? 0)}`
+}
+
+function slotAlias(slotKey) {
+  if (!slotKey) return 'Sin atribuir'
+  const m = String(slotKey).match(/^gemini-(\d+)$/)
+  return m ? `Gemini ${m[1]}` : String(slotKey)
+}
+
 export function renderAICenterView({ state, esc, icon }) {
   const tz = state.profile.timezone || DEFAULT_TIMEZONE
-  const totalCreds = Object.values(state.credential_counts || {}).reduce((sum, n) => sum + Number(n || 0), 0)
   const disabledAttr = state.loaded_from_cloud ? '' : 'disabled'
+  const pool = state.gemini_pool
+  const hasPool = Boolean(pool && Array.isArray(pool.slots))
+  const slots = hasPool ? pool.slots : []
+  const geminiProv = state.providers.find(p => p.slug === 'gemini')
+  const otherProviders = state.providers.filter(p => p.slug !== 'gemini')
+  const modelName = pool?.model || geminiProv?.model || 'Sin datos'
+  const availLabel = hasPool ? `${pool.available_count} / ${pool.configured_count}` : 'Sin datos'
+  const globalUsageLabel = hasPool
+    ? `${pool.calls_today} / ${pool.daily_call_limit}`
+    : geminiProv
+      ? `${geminiProv.calls_today} / ${geminiProv.daily_call_limit}`
+      : 'Sin datos'
+  const lastUsedLabel = pool?.last_used_label
+    ? `${pool.last_used_label}`
+    : 'Sin datos'
+  const lastUsedSub = pool?.last_used_at ? formatLocalDateTime(pool.last_used_at, tz) : 'Sin turnos atribuidos aún'
+  const predictedLabel = hasPool
+    ? (pool.predicted_next_label || 'Ninguna elegible')
+    : 'Sin datos'
+  const unattrCalls = Number(pool?.legacy_unattributed_calls ?? 0)
+  const unattrRows = Number(pool?.unattributed_usage_rows ?? 0)
 
   return `
   <section class="orch-stack">
     ${renderAuthBanner(state, esc, icon)}
-    <div class="kpi-strip orch-card kpi-z">
-      <div class="kpi"><strong>${state.agents.length}</strong><span>Roles lógicos</span></div>
-      <div class="kpi"><strong>${state.providers.length}</strong><span>Proveedores configurables</span></div>
-      <div class="kpi"><strong>${totalCreds}</strong><span>Credenciales en Supabase Secrets</span></div>
-      <div class="kpi"><strong>${state.agent_usage.length}</strong><span>Operaciones registradas</span></div>
-    </div>
 
-    <div class="orch-card">
+    <article class="orch-card">
       <div class="card-head">
         <div>
-          <h3>Roles lógicos de inteligencia artificial</h3>
-          <p class="muted prose">Cada rol es configurable y usa respaldo determinista cuando ninguna API gratuita está disponible en la nube.</p>
+          <h3>Gemini · Rotación por turnos</h3>
+          <p class="muted prose">Zafiro es un solo asistente. Sus claves de Gemini se turnan una por mensaje (round robin); cada turno conserva la misma clave en todas sus rondas internas y respeta el límite global diario sin multiplicarlo.</p>
+        </div>
+        <button class="btn" data-orch="test-provider" data-slug="gemini" ${disabledAttr}>${icon('check-circle-2')}Probar rotación en nube</button>
+      </div>
+
+      ${hasPool && !pool.cursor_available ? `<div class="alert-banner pending-banner" role="status">${icon('info')}<div class="growz"><strong>Cursor compartido no disponible:</strong> No se creó un reparto alterno en memoria; Zafiro usará respaldo local hasta recuperar el servidor.</div></div>` : ''}
+
+      <div class="kpi-strip kpi-z gemini-kpi">
+        <div class="kpi"><strong>${esc(modelName)}</strong><span>Modelo configurado</span></div>
+        <div class="kpi"><strong>${esc(availLabel)}</strong><span>Claves disponibles / configuradas</span></div>
+        <div class="kpi"><strong>${esc(globalUsageLabel)}</strong><span>Llamadas globales hoy (UTC)${hasPool ? ` · ${pool.turns_today} turnos` : ''}</span></div>
+        <div class="kpi"><strong>${esc(lastUsedLabel)}</strong><span>Última clave usada · ${esc(lastUsedSub)}</span></div>
+        <div class="kpi"><strong>${esc(predictedLabel)}</strong><span>Siguiente prevista (no reserva turno al abrir)</span></div>
+      </div>
+
+      <p class="muted gemini-note">
+        Recargar esta pantalla no consume Gemini ni avanza el turno. Facturación: ${esc(billingLabel(state))}. Todo consumo de pago permanece bloqueado.
+        ${unattrCalls > 0 || unattrRows > 0 ? ` Hay ${unattrCalls > 0 ? `${unattrCalls} llamada(s) globales previas` : `${unattrRows} registro(s) previos`} sin dato de clave («Sin atribuir»).` : ''}
+      </p>
+
+      ${slots.length ? `
+        <div class="table-wrap gemini-table-wrap">
+          <table class="usage-table gemini-table">
+            <thead>
+              <tr>
+                <th>Clave</th>
+                <th>Estado</th>
+                <th title="Hoy / Total">Turnos</th>
+                <th title="Hoy / Total">Llamadas</th>
+                <th>Última vez</th>
+                <th>Disponible</th>
+                <th>Control</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${slots.map(s => {
+                const meta = GEMINI_SLOT_META[s.status] || GEMINI_SLOT_META.unknown
+                const canToggle = s.configured && s.status !== 'duplicate'
+                const toggleLabel = s.owner_paused ? 'Reactivar clave' : 'Pausar clave'
+                const nextAvail = s.cooldown_until
+                  ? esc(formatLocalDateTime(s.cooldown_until, tz))
+                  : s.status === 'paused'
+                    ? 'Hasta reactivar'
+                    : s.status === 'invalid'
+                      ? 'Revisar secreto'
+                      : '—'
+                const lastAct = s.last_call_at ? esc(formatLocalDateTime(s.last_call_at, tz)) : 'Sin datos'
+                const isNext = pool?.predicted_next_slot_key === s.slot_key
+                return `
+                  <tr>
+                    <td class="gemini-slot-name" data-label="Clave"><strong>${esc(s.display_label)}</strong>${isNext ? '<span class="pill-next">Previsión</span>' : ''}</td>
+                    <td data-label="Estado">
+                      <span class="p-badge ${meta.cls}"><i class="dot"></i>${esc(meta.label)}</span>
+                      ${s.last_error_code && s.status !== 'available' ? `<small class="slot-err">${esc(s.last_error_code)}</small>` : ''}
+                    </td>
+                    <td data-label="Turnos">${esc(slotCountLabel(s.turns_today, s.turns_total, s.last_turn_at))}</td>
+                    <td data-label="Llamadas">${esc(slotCountLabel(s.calls_today, s.calls_total, s.last_call_at))}</td>
+                    <td data-label="Última actividad">${lastAct}</td>
+                    <td data-label="Disponible de nuevo">${nextAvail}</td>
+                    <td data-label="Control">
+                      ${canToggle ? `<button class="btn slot-btn" data-orch="toggle-gemini-slot" data-slot-key="${esc(s.slot_key)}" data-paused="${s.owner_paused ? '0' : '1'}" data-clear-invalid="${s.status === 'invalid' && s.owner_paused ? '1' : '0'}" ${disabledAttr}>${toggleLabel}</button>` : '<span class="muted">—</span>'}
+                    </td>
+                  </tr>`
+              }).join('')}
+            </tbody>
+          </table>
+        </div>` : `<p class="muted">${state.loaded_from_cloud ? 'Sin claves de Gemini registradas en el servidor todavía.' : 'Inicia sesión de propietario para consultar el reparto y estado real de las claves de Gemini.'}</p>`}
+    </article>
+
+    <article class="orch-card">
+      <div class="card-head">
+        <div>
+          <h3>Roles lógicos (especialidades internas)</h3>
+          <p class="muted prose">Los roles definen instrucciones y permisos internos. Nunca eligen ni bloquean una clave de Gemini; pausar un rol es independiente de pausar una clave.</p>
         </div>
       </div>
       <div class="cards-3">
@@ -201,45 +310,14 @@ export function renderAICenterView({ state, esc, icon }) {
             </div>
             <p class="muted">${esc(a.role)}</p>
             <div class="meta-rows">
-              <span>Proveedor: <b>${esc(a.provider)}</b></span>
               <span>Sincronización: <b>${esc(SYNC_LABELS[a.sync_status] || a.sync_status)}</b></span>
-              <span>Ejecuciones: <b>${a.requests}</b> · Pendientes: <b>${a.pending_events}</b></span>
+              <span>Operaciones registradas: <b>${a.requests}</b> · Pendientes: <b>${a.pending_events}</b></span>
             </div>
-          </article>`).join('') : '<p class="muted">Inicia sesión para consultar y administrar los siete roles.</p>'}
+          </article>`).join('') : '<p class="muted">Inicia sesión para administrar las especialidades internas.</p>'}
       </div>
-    </div>
+    </article>
 
-    <div class="orch-card">
-      <div class="card-head">
-        <div>
-          <h3>Proveedores y credenciales</h3>
-          <p class="muted">Facturación: ${esc(billingLabel(state))}. Todo consumo de pago permanece bloqueado.</p>
-        </div>
-      </div>
-      <div class="cards-3">
-        ${state.providers.length ? state.providers.map(p => `
-          <article class="sub-card">
-            <div class="card-head">
-              <strong>${esc(p.name)}</strong>
-              <span class="dot ${p.status === 'connected' ? 'active' : p.status === 'error' || p.status === 'degraded' ? 'paused' : 'review'}"></span>
-            </div>
-            <p class="muted">Modelo: ${esc(p.model)}</p>
-            <div class="meta-rows">
-              <span>Estado: <b>${esc(PROVIDER_STATUS_LABELS[p.status] || p.status)}</b></span>
-              <span>Credenciales en servidor: <b>${p.credentials_present}</b></span>
-              <span>Uso hoy: <b>${p.calls_today}/${p.daily_call_limit}</b></span>
-              <span>Último éxito: <b>${esc(formatLocalDateTime(p.last_success_at, tz))}</b></span>
-              ${p.last_error ? `<span class="error">${esc(p.last_error)}</span>` : ''}
-            </div>
-            <div class="quick-row">
-              <button class="btn" data-orch="toggle-provider" data-slug="${esc(p.slug)}" data-enabled="${p.enabled ? '0' : '1'}" ${disabledAttr}>${p.enabled ? 'Desactivar' : 'Activar'}</button>
-              <button class="btn" data-orch="test-provider" data-slug="${esc(p.slug)}" ${disabledAttr}>${icon('check-circle-2')}Probar en nube</button>
-            </div>
-          </article>`).join('') : '<p class="muted">Inicia sesión para revisar proveedores y secretos.</p>'}
-      </div>
-    </div>
-
-    <div class="orch-card">
+    <article class="orch-card">
       <div class="card-head"><h3>Clientes MCP y estado de novedades</h3></div>
       <div class="mini-list">
         ${state.agent_sync_state.length ? state.agent_sync_state.map(s => `
@@ -251,28 +329,49 @@ export function renderAICenterView({ state, esc, icon }) {
             </div>
           </div>`).join('') : '<p class="muted">Sin registros de clientes aún.</p>'}
       </div>
-    </div>
+    </article>
 
-    <div class="orch-card">
+    <article class="orch-card">
       <div class="card-head"><h3>Últimas operaciones de IA</h3></div>
       ${state.agent_usage.length ? `
         <div class="table-wrap">
-          <table class="usage-table">
-            <thead><tr><th>Fecha</th><th>Cliente / Rol</th><th>Operación</th><th>Modelo</th><th>Resultado</th><th>Coste</th></tr></thead>
+          <table class="usage-table usage-history-table">
+            <thead><tr><th>Fecha</th><th>Clave</th><th>Cliente / Rol</th><th>Operación</th><th>Modelo</th><th>Llamadas</th><th>Resultado</th><th>Coste</th></tr></thead>
             <tbody>
-              ${state.agent_usage.slice(0, 12).map(u => `
+              ${state.agent_usage.slice(0, 15).map(u => `
                 <tr>
-                  <td>${esc(formatLocalDateTime(u.created_at, tz))}</td>
-                  <td>${esc(u.client_name || '—')}</td>
-                  <td>${esc(u.operation || '—')}</td>
-                  <td>${esc(u.model_used || 'local')}</td>
-                  <td>${u.success ? 'OK' : esc(u.error_message || 'Error')}</td>
-                  <td>${u.cost_usd === null || u.cost_usd === undefined ? 'Desconocido' : `$${u.cost_usd}`}</td>
+                  <td data-label="Fecha">${esc(formatLocalDateTime(u.created_at, tz))}</td>
+                  <td data-label="Clave">${u.deterministic ? 'Local' : esc(slotAlias(u.key_slot_key))}</td>
+                  <td data-label="Cliente / Rol">${esc(u.client_name || '—')}</td>
+                  <td data-label="Operación">${esc(u.operation || '—')}</td>
+                  <td data-label="Modelo">${esc(u.model_used || 'local')}</td>
+                  <td data-label="Llamadas">${u.http_calls ?? (u.deterministic ? 0 : '—')}</td>
+                  <td data-label="Resultado">${u.success ? 'OK' : esc(u.error_message || 'Error')}</td>
+                  <td data-label="Coste">${u.cost_usd === null || u.cost_usd === undefined ? 'Desconocido' : `$${u.cost_usd}`}</td>
                 </tr>`).join('')}
             </tbody>
           </table>
         </div>` : '<p class="muted">Sin llamadas de generación registradas en la nube todavía.</p>'}
-    </div>
+    </article>
+
+    ${otherProviders.length ? `
+      <details class="orch-card other-providers">
+        <summary>Otros proveedores configurables (inactivos · ${otherProviders.length})</summary>
+        <p class="muted prose">Ninguno está habilitado ni realiza llamadas automáticas. Zafiro mantiene el consumo de pago bloqueado.</p>
+        <div class="cards-3">
+          ${otherProviders.map(p => `
+            <article class="sub-card">
+              <div class="card-head">
+                <strong>${esc(p.name)}</strong>
+                <span class="p-badge p-state-unknown"><i class="dot"></i>${esc(PROVIDER_STATUS_LABELS[p.status] || p.status)}</span>
+              </div>
+              <div class="meta-rows">
+                <span>Modelo: <b>${esc(p.model)}</b></span>
+                <span>Credenciales: <b>${p.credentials_present}</b></span>
+              </div>
+            </article>`).join('')}
+        </div>
+      </details>` : ''}
   </section>`
 }
 
