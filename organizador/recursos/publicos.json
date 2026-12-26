@@ -1,0 +1,72 @@
+[
+  {
+    "archived": false,
+    "fork": true,
+    "full_name": "ilusionist21/baileys-quickstart",
+    "id": 1353108312,
+    "language": null,
+    "private": false,
+    "pushed_at": "2023-10-26T06:39:41Z",
+    "description": "Ejemplo para conectar una aplicación a WhatsApp con Baileys."
+  },
+  {
+    "archived": false,
+    "fork": false,
+    "full_name": "ilusionist21/ilusionist21.github.io",
+    "id": 1391716349,
+    "language": "HTML",
+    "private": false,
+    "pushed_at": "2026-09-28T03:36:24Z",
+    "description": "Redirige la página principal de GitHub Pages al portafolio de Marco."
+  },
+  {
+    "archived": false,
+    "fork": false,
+    "full_name": "ilusionist21/javier-elias-mamani-gamarra",
+    "id": 1450864021,
+    "language": "HTML",
+    "private": false,
+    "pushed_at": "2026-11-09T02:47:11Z",
+    "description": "Sitio académico del Dr. Javier Elías Mamani Gamarra."
+  },
+  {
+    "archived": false,
+    "fork": false,
+    "full_name": "ilusionist21/marco-antonio-ramos-pacompia",
+    "id": 1391651562,
+    "language": "HTML",
+    "private": false,
+    "pushed_at": "2026-09-28T03:54:54Z",
+    "description": "Portafolio de Marco Antonio con proyectos de IA y certificaciones."
+  },
+  {
+    "archived": false,
+    "fork": false,
+    "full_name": "ilusionist21/observatorio-chabely",
+    "id": 1421575761,
+    "language": "Python",
+    "private": false,
+    "pushed_at": "2026-12-25T23:06:02Z",
+    "description": "Recopila a diario portadas de prensa nacional y regional para su descarga."
+  },
+  {
+    "archived": false,
+    "fork": false,
+    "full_name": "ilusionist21/PAGES-PERFIL-MARCO",
+    "id": 1391647754,
+    "language": null,
+    "private": false,
+    "pushed_at": "2026-09-28T02:52:40Z",
+    "description": "Repositorio vacío para el perfil de Marco en GitHub Pages."
+  },
+  {
+    "archived": false,
+    "fork": false,
+    "full_name": "ilusionist21/zword-citas",
+    "id": 1500877086,
+    "language": "JavaScript",
+    "private": false,
+    "pushed_at": "2026-12-17T15:43:46Z",
+    "description": "Enlaza citas APA de Word con su bibliografía y las exporta a Mendeley."
+  }
+]

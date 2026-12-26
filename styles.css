@@ -878,6 +878,21 @@ a {
   color: var(--apple-blue-glow);
 }
 
+.page-breadcrumb .organizer-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+  color: var(--apple-blue-glow);
+  font-weight: 600;
+  padding-block: 0.5rem;
+}
+
+.page-breadcrumb .organizer-link:hover { color: var(--text-primary); }
+@media (max-width: 540px) {
+  .organizer-link span { display: none; }
+}
+
 /* ==========================================================================
    HERO SECTION (APPLE PRO HOMEPAGE)
    ========================================================================== */

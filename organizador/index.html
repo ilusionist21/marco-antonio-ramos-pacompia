@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="es-PE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; object-src 'none'; form-action 'none'">
+  <title>Mis proyectos · Marco Antonio RP</title>
+  <link rel="icon" href="recursos/zafiro.svg">
+  <link rel="preload" href="recursos/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="estilos.css">
+  <script src="organizador.js" type="module"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Saltar al contenido</a>
+  <div id="shade" hidden></div>
+  <aside id="sidebar" aria-label="Espacio personal">
+    <div class="brand">
+      <img src="recursos/zafiro.svg" width="33" height="33" alt="">
+      Zafiro
+      <button class="icon mobile" data-action="menu" aria-label="Cerrar menú" data-icon="x"></button>
+    </div>
+    <nav id="views" aria-label="Organizador"></nav>
+    <section class="states">
+      <h2>Estados</h2>
+      <nav id="statuses" aria-label="Filtrar por estado"></nav>
+    </section>
+    <div class="bottom">
+      <button class="nav" data-action="backup" data-icon="database">Datos y copias</button>
+      <a class="nav" href="../proyectos.html" data-icon="arrow-left">Volver al portafolio</a>
+    </div>
+    <a class="profile" href="https://github.com/ilusionist21" target="_blank" rel="noopener noreferrer">
+      <img src="../avatar.webp" width="38" height="38" alt="">
+      <div>Marco Antonio<span>@ilusionist21</span></div>
+      <span data-icon="arrow-up-right"></span>
+    </a>
+  </aside>
+  <div class="workspace">
+    <header class="top">
+      <button class="icon" data-action="menu" id="toggle" aria-controls="sidebar" aria-label="Mostrar u ocultar menú" data-icon="panel-left"></button>
+      <span class="divider"></span>
+      <a href="../index.html" class="crumb">Marco Antonio RP</a>
+      <span class="crumb" data-icon="chevron-right"></span>
+      <span id="section">Organizador</span>
+      <button class="storage" data-action="backup" title="Datos y copias" data-icon="hard-drive">Guardado local</button>
+      <span class="divider"></span>
+      <button class="icon" id="theme" data-action="theme" aria-label="Tema claro" data-icon="sun"></button>
+    </header>
+    <main id="main">
+      <div id="warning" role="alert" hidden></div>
+      <div class="heading">
+        <div class="intro">
+          <div><h1 id="title">Mis proyectos</h1><span id="total"></span></div>
+          <p id="subtitle"></p>
+        </div>
+        <div class="actions">
+          <button class="btn" id="refresh" data-icon="refresh-cw" data-action="sync" title="Actualizar los repositorios públicos de GitHub">Sincronizar</button>
+          <button class="btn primary" id="add" data-icon="plus" data-action="add">Añadir repositorio</button>
+        </div>
+      </div>
+      <div class="tools">
+        <label class="search" data-icon="search">
+          <input type="search" id="search" aria-label="Buscar" autocomplete="off" placeholder="Buscar proyectos…">
+          <kbd>/</kbd>
+        </label>
+        <button class="btn filters" id="filters" data-icon="sliders-horizontal" data-action="filters" aria-expanded="false" aria-controls="filter-fields">Filtros</button>
+        <label class="sort" data-icon="arrow-down-wide-narrow">
+          <select id="sort" aria-label="Ordenar proyectos">
+            <option value="recent">Más recientes</option>
+            <option value="name">Nombre A–Z</option>
+            <option value="pending">Más tareas</option>
+          </select>
+          <span data-icon="chevron-down"></span>
+        </label>
+        <div class="modes" role="group" aria-label="Vista">
+          <button class="icon" aria-label="Cuadrícula" data-action="grid" data-icon="layout-grid" title="Cuadrícula"></button>
+          <button class="icon" aria-label="Lista" data-action="list" data-icon="list" title="Lista"></button>
+        </div>
+      </div>
+      <div id="filter-fields" hidden>
+        <label>Lenguaje<select id="language"></select></label>
+        <label>Visibilidad<select id="privacy"><option value="">Todos</option><option value="public">Públicos</option><option value="private">Privados</option></select></label>
+        <label>Estado<select id="state"></select></label>
+        <button class="text" data-action="clear">Limpiar filtros</button>
+      </div>
+      <div id="results" aria-live="polite" aria-atomic="true" class="sr"></div>
+      <div id="content"></div>
+    </main>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="toast" role="status" hidden></div>
+  <input type="file" id="file" hidden accept=".json,application/json">
+  <noscript>Activa JavaScript para poder organizar tus proyectos.</noscript>
+</body>
+</html>
