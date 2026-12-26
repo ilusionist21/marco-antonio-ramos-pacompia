@@ -1,4 +1,4 @@
-import {localDateString,formatLocalTime,localInputToIso} from './orchestrator-store.js?v=6'
+import {localDateString,formatLocalTime,localInputToIso} from './orchestrator-store.js?v=7'
 const monthName = (day, options) => {
   const str=new Date(day+'T12:00:00Z').toLocaleDateString('es-PE',{timeZone:'UTC',...options})
   return str[0].toUpperCase()+str.slice(1)

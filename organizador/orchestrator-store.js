@@ -64,6 +64,16 @@ export function defaultOrchestratorState() {
       rest_days: ['Domingo'],
       sync_frequency_minutes: 360,
     },
+    proactive_prefs: {
+      morning_briefing: { enabled: false, time: '07:30' },
+      meeting_reminders: { enabled: false, minutes_before: 15 },
+      overdue_tasks: { enabled: false, time: '09:00' },
+      new_repos: { enabled: false },
+      inactive_projects: { enabled: false, days: 14, time: '10:00' },
+      evening_summary: { enabled: false, time: '21:00' },
+      weekly_summary: { enabled: false, day: 'sunday', time: '19:00' },
+      monthly_summary: { enabled: false, day: 1, time: '09:00' },
+    },
     providers: [],
     agents: [],
     agent_sync_state: [],
@@ -338,6 +348,10 @@ export function applyCloudOverview(cloud, pendingOps = []) {
       work_end: wh.end || '18:00',
       rest_days: prefs.rest_days || ['Domingo'],
       sync_frequency_minutes: prefs.sync_frequency_minutes || 360,
+    },
+    proactive_prefs: {
+      ...base.proactive_prefs,
+      ...(prefs.notification_prefs?.proactive || {}),
     },
     providers: (cloud.ai_providers || []).map(p => ({
       id: p.id,

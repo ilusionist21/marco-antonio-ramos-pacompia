@@ -14,7 +14,7 @@ import {
   getEventBounds,
   getOwnerSession,
   localDateString,
-} from './orchestrator-store.js?v=6'
+} from './orchestrator-store.js?v=7'
 
 function renderAuthBanner(state, esc, icon) {
   const sess = getOwnerSession()
@@ -340,6 +340,38 @@ export function renderAutomationsView({ state, esc, icon }) {
               </div>
             </div>`).join('') || '<p class="muted">Inicia sesión para consultar los trabajos programados en PostgreSQL.</p>'}
         </div>
+      </article>
+
+      <article class="orch-card span-2">
+        <div class="card-head"><h3>Avisos proactivos por WhatsApp (8 categorías)</h3><small class="muted">Todos inician desactivados hasta tu autorización</small></div>
+        <form id="orch-proactive-form" class="settings-form">
+          ${(() => {
+            const p = state.proactive_prefs || {}
+            const row = (key, label, extraHtml) => {
+              const cfg = p[key] || { enabled: false }
+              return `<div class="mini-item">
+                <label class="growz" style="display:flex;align-items:center;gap:.6rem;cursor:pointer">
+                  <input type="checkbox" name="${key}_enabled" ${cfg.enabled ? 'checked' : ''} ${disabledAttr}>
+                  <span><strong>${esc(label)}</strong><br><small class="muted">Canal: WhatsApp · Estado: ${cfg.enabled ? 'Activado' : 'Desactivado'}</small></span>
+                </label>
+                ${extraHtml(cfg)}
+              </div>`
+            }
+            return [
+              row('morning_briefing', 'Resumen diario por la mañana', c => `<input aria-label="Hora mañana" type="time" name="morning_briefing_time" value="${esc(c.time || '07:30')}" ${disabledAttr}>`),
+              row('meeting_reminders', 'Recordatorios antes de reuniones', c => `<input aria-label="Minutos antes" type="number" min="5" max="120" style="width:90px" name="meeting_reminders_minutes_before" value="${esc(c.minutes_before ?? 15)}" ${disabledAttr}> <small class="muted">min</small>`),
+              row('overdue_tasks', 'Avisos de tareas vencidas', c => `<input aria-label="Hora vencidas" type="time" name="overdue_tasks_time" value="${esc(c.time || '09:00')}" ${disabledAttr}>`),
+              row('new_repos', 'Notificación de repositorios nuevos', () => `<small class="muted">Al detectar evento</small>`),
+              row('inactive_projects', 'Proyectos sin actividad', c => `<input aria-label="Días inactividad" type="number" min="3" max="90" style="width:80px" name="inactive_projects_days" value="${esc(c.days ?? 14)}" ${disabledAttr}> <input aria-label="Hora inactivos" type="time" name="inactive_projects_time" value="${esc(c.time || '10:00')}" ${disabledAttr}>`),
+              row('evening_summary', 'Resumen nocturno', c => `<input aria-label="Hora noche" type="time" name="evening_summary_time" value="${esc(c.time || '21:00')}" ${disabledAttr}>`),
+              row('weekly_summary', 'Resumen semanal', c => `<select aria-label="Día semanal" name="weekly_summary_day" ${disabledAttr}>${['monday','tuesday','wednesday','thursday','friday','saturday','sunday'].map((d,i)=>`<option value="${d}" ${(c.day||'sunday')===d?'selected':''}>${['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'][i]}</option>`).join('')}</select> <input aria-label="Hora semanal" type="time" name="weekly_summary_time" value="${esc(c.time || '19:00')}" ${disabledAttr}>`),
+              row('monthly_summary', 'Resumen mensual', c => `<input aria-label="Día del mes" type="number" min="1" max="28" style="width:76px" name="monthly_summary_day" value="${esc(c.day ?? 1)}" ${disabledAttr}> <input aria-label="Hora mensual" type="time" name="monthly_summary_time" value="${esc(c.time || '09:00')}" ${disabledAttr}>`),
+            ].join('')
+          })()}
+          <div class="quick-row lower">
+            <button class="btn primary" type="submit" ${disabledAttr}>${icon('save')}Guardar avisos proactivos</button>
+          </div>
+        </form>
       </article>
 
       <article class="orch-card span-2">

@@ -19,14 +19,14 @@ import {
   loginOwnerSession,
   logoutOwnerSession,
   savePendingOps,
-} from './orchestrator-store.js?v=6'
+} from './orchestrator-store.js?v=7'
 import {
   renderAgendaView,
   renderAICenterView,
   renderNotificationsView,
   renderAutomationsView,
   renderSettingsView,
-} from './control-views.js?v=7'
+} from './control-views.js?v=8'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
@@ -1195,6 +1195,24 @@ document.addEventListener('submit', async event => {
       },
       summary: `Crear automatización ${fd.get('name')}`,
       successMsg: 'Automatización guardada en Supabase.',
+    })
+  } else if (form.id === 'orch-proactive-form') {
+    event.preventDefault()
+    const fd = new FormData(form)
+    await mutateCloud('/notifications/proactive-prefs', {
+      method: 'POST',
+      body: {
+        morning_briefing: { enabled: fd.has('morning_briefing_enabled'), time: String(fd.get('morning_briefing_time') || '07:30') },
+        meeting_reminders: { enabled: fd.has('meeting_reminders_enabled'), minutes_before: Number(fd.get('meeting_reminders_minutes_before') || 15) },
+        overdue_tasks: { enabled: fd.has('overdue_tasks_enabled'), time: String(fd.get('overdue_tasks_time') || '09:00') },
+        new_repos: { enabled: fd.has('new_repos_enabled') },
+        inactive_projects: { enabled: fd.has('inactive_projects_enabled'), days: Number(fd.get('inactive_projects_days') || 14), time: String(fd.get('inactive_projects_time') || '10:00') },
+        evening_summary: { enabled: fd.has('evening_summary_enabled'), time: String(fd.get('evening_summary_time') || '21:00') },
+        weekly_summary: { enabled: fd.has('weekly_summary_enabled'), day: String(fd.get('weekly_summary_day') || 'sunday'), time: String(fd.get('weekly_summary_time') || '19:00') },
+        monthly_summary: { enabled: fd.has('monthly_summary_enabled'), day: Number(fd.get('monthly_summary_day') || 1), time: String(fd.get('monthly_summary_time') || '09:00') },
+      },
+      summary: 'Guardar preferencias proactivas',
+      successMsg: 'Avisos proactivos guardados en Supabase.',
     })
   }
 })
