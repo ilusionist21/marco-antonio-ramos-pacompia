@@ -1,4 +1,4 @@
-import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=7'
+import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=8'
 import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=6'
 import { owner, states, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js'
 

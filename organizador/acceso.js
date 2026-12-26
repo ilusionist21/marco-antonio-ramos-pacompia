@@ -72,8 +72,16 @@ export function connections(){
  <div class="linkrow"><code class="mcpurl" id="endpoint">${mcpUrl}</code><button class="btn" id="copyUrl">Copiar enlace</button></div>
  <p>En tu cliente de IA, añade un servidor MCP remoto con este enlace. Elige autenticación Bearer y usa una clave distinta para cada IA. Si pide una cabecera, usa <strong>Authorization</strong> con el valor <strong>Bearer</strong>, un espacio y la clave. Nunca la pongas en el enlace.</p>
  <form id="newClient"><label>Nombre del asistente<input name="client" placeholder="Ej. Asistente de investigación" required maxlength="36" minlength="2"></label>
- <label><input type="checkbox" name="private"> Permitir repositorios y recuerdos privados</label>
- <label><input type="checkbox" name="write"> Permitir guardar recuerdos y gestionar tareas</label>
+ <label><input type="checkbox" name="scope" value="projects.read" checked> Leer proyectos públicos</label>
+ <label><input type="checkbox" name="scope" value="projects.private.read"> Leer proyectos privados</label>
+ <label><input type="checkbox" name="scope" value="projects.write"> Actualizar proyectos</label>
+ <label><input type="checkbox" name="scope" value="tasks.read" checked> Leer tareas</label>
+ <label><input type="checkbox" name="scope" value="tasks.write"> Crear y completar tareas</label>
+ <label><input type="checkbox" name="scope" value="calendar.read" checked> Leer agenda</label>
+ <label><input type="checkbox" name="scope" value="calendar.write"> Crear y mover eventos</label>
+ <label><input type="checkbox" name="scope" value="memory.read" checked> Leer memoria</label>
+ <label><input type="checkbox" name="scope" value="memory.write"> Guardar memoria</label>
+ <label><input type="checkbox" name="scope" value="agents.read"> Ver estado de agentes</label>
  <button class="btn" type="submit">Crear clave MCP</button></form>
  <div id="clientResult" hidden><p>Copia la clave ahora. Solo se muestra una vez.</p><div class="linkrow"><code id="newToken" class="mcpurl"></code><button class="btn" id="copyToken">Copiar clave</button><button class="btn" id="hideToken">Ocultar</button></div></div>
  <p id="clientNotice" role="status"></p><div id="clientList"></div>
@@ -139,22 +147,37 @@ export function mountConnections(announce){
    const {items}=await rpc('clients')
    if(!visible())return
    const box=$('clientList');box.replaceChildren()
+   const syncNames={available_for_query:'Disponible para consulta',context_retrieved:'Contexto recuperado',confirmed:'Confirmado',pending_update:'Pendiente',sent:'Enviado',sync_error:'Error'}
    for(const item of items){
-     const row=document.createElement('div'),revoke=document.createElement('button')
-     row.className='mcp-client';row.textContent=item.client_name+' · '+(item.scopes.includes('tasks.write')?'Lectura y escritura':'Lectura')
-     revoke.type='button';revoke.className='btn';revoke.textContent='Revocar'
-     revoke.onclick=async()=>{if(!confirm('¿Revocar el acceso de '+item.client_name+'?'))return
-       try{await rpc('revoke',{id:item.id});$('hideToken').click();await list()}catch(e){notice.textContent=e.message}}
-     row.append(revoke);box.append(row)
+     const row=document.createElement('div'),info=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small')
+     row.className='mcp-client'
+     title.textContent=item.client_name+(item.max_privacy_level==='private'?' · Privado':'')
+     const used=item.last_used_at?new Date(item.last_used_at).toLocaleString('es-PE',{dateStyle:'short',timeStyle:'short'}):'Sin actividad'
+     const sync=syncNames[item.sync_status]||item.sync_status||'Sin registro'
+     const pending=Number(item.pending_events_count||0)
+     const scopes=Array.isArray(item.scopes)?item.scopes.join(', '):''
+     meta.textContent=`Última consulta: ${used} · ${sync} · Pendientes: ${pending} · Permisos: ${scopes}`
+     meta.style.display='block';meta.style.opacity='0.78'
+     info.append(title,meta);row.append(info)
+     if(item.revocable){
+       const revoke=document.createElement('button')
+       revoke.type='button';revoke.className='btn';revoke.textContent='Revocar'
+       revoke.onclick=async()=>{if(!confirm('¿Revocar el acceso de '+item.client_name+'?'))return
+         try{await rpc('revoke',{id:item.id});$('hideToken').click();await list()}catch(e){notice.textContent=e.message}}
+       row.append(revoke)
+     }
+     box.append(row)
    }
  }
  form.onsubmit=async e=>{
   e.preventDefault();e.stopPropagation()
   const d=new FormData(form),name=d.get('client').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  const scopes=d.getAll('scope').map(String)
   if(!/^[a-zA-Z0-9_ -]{2,36}$/.test(name)){notice.textContent='Usa letras, espacios o números en el nombre.';return}
+  if(!scopes.length){notice.textContent='Selecciona al menos un permiso.';return}
   const button=form.querySelector('button');button.disabled=true
   try{
-    const r=await rpc('create',{name,write:d.has('write'),private:d.has('private')})
+    const r=await rpc('create',{name,scopes,private:scopes.includes('projects.private.read')})
     if(!visible())return
     $('newToken').textContent=r.bearer;$('clientResult').hidden=false;notice.textContent='';form.reset();await list()
   }catch(e){notice.textContent=e.message}finally{button.disabled=false}
