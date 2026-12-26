@@ -11,8 +11,8 @@
   <link rel="preload" href="recursos/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="estilos.css?v=6">
   <link rel="stylesheet" href="acceso.css?v=8">
-  <link rel="stylesheet" href="autorizar.css?v=2">
-  <script src="autorizar.js?v=2" type="module"></script>
+  <link rel="stylesheet" href="autorizar.css?v=3">
+  <script src="autorizar.js?v=3" type="module"></script>
 </head>
 <body class="private-lock">
   <section id="gate" aria-label="Autorización de conexión MCP">
@@ -37,9 +37,11 @@
           <div class="passline"><input id="connection-label" type="text" maxlength="36" autocomplete="off" placeholder="Ej. Muse"></div>
 
           <fieldset class="oauth-scopes-fieldset">
-            <legend>Permisos a conceder (puedes revocarlos cuando quieras)</legend>
+            <legend>Permisos solicitados (puedes revocarlos cuando quieras)</legend>
             <div id="scopes-box" class="oauth-scopes-list"></div>
           </fieldset>
+
+          <p id="scope-note" class="oauth-scope-note" hidden></p>
 
           <div id="owner-pass-wrap">
             <label for="owner-pass">Contraseña de propietario de Zafiro</label>

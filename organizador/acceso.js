@@ -74,7 +74,8 @@ export function connections(){
  <p>Para crear un pendiente, escribe «Tarea: enviar informe | mañana 18:00».</p></section>
  <section class="pane mcp-pane" id="mcp-link"><div class="entry-flag"><b></b> Integraciones · Streamable HTTP</div><h2>Enlace MCP para otras IA</h2>
  <div class="linkrow"><code class="mcpurl" id="endpoint">${mcpUrl}</code><button class="btn" id="copyUrl">Copiar enlace</button></div>
- <p>En tu cliente de IA, añade un servidor MCP remoto con este enlace. Elige autenticación Bearer y usa una clave distinta para cada IA. Si pide una cabecera, usa <strong>Authorization</strong> con el valor <strong>Bearer</strong>, un espacio y la clave. Nunca la pongas en el enlace.</p>
+ <p><strong>Clientes con autorización interactiva (OAuth 2.1):</strong> pega únicamente este enlace y autoriza en pantalla una vez, sin copiar claves manuales. El catálogo público o los permisos ampliados nunca se preseleccionan.</p>
+ <p><strong>Solo para clientes que no admiten OAuth:</strong> crea una clave Bearer distinta para cada IA con el formulario siguiente y envíala en la cabecera <strong>Authorization: Bearer &lt;clave&gt;</strong>. Nunca pongas la clave en el enlace.</p>
  <form id="newClient"><label>Nombre del asistente<input name="client" placeholder="Ej. Asistente de investigación" required maxlength="36" minlength="2"></label>
  <label><input type="checkbox" name="scope" value="projects.read" checked> Leer proyectos públicos</label>
  <label><input type="checkbox" name="scope" value="projects.private.read"> Leer proyectos privados</label>
@@ -91,7 +92,7 @@ export function connections(){
  <label><input type="checkbox" name="scope" value="updates.report"> Informar novedades de conversaciones (privadas por defecto)</label>
  <button class="btn" type="submit">Crear clave MCP</button></form>
  <div id="clientResult" hidden><p>Copia la clave ahora. Solo se muestra una vez.</p><div class="linkrow"><code id="newToken" class="mcpurl"></code><button class="btn" id="copyToken">Copiar clave</button><button class="btn" id="hideToken">Ocultar</button></div></div>
- <p id="clientNotice" role="status"></p><div id="clientList"></div>
+ <p id="clientNotice" role="status"></p><p class="footinfo">Las conexiones OAuth pueden registrarse con el nombre propio del cliente (no necesariamente «Muse»). Puedes identificarlas y revocarlas aquí sin emitir otra clave.</p><div id="clientList"></div>
  </section>
  <section class="pane mcp-pane" id="external-agents-bridge"><div class="entry-flag"><b></b> Puente externo · Dots, Muse y GPT</div><h2>Agentes externos (encargos y novedades)</h2>
  <p>Usa una clave mínima exclusiva (<code>delegations.report</code>, <code>updates.report</code>): permite registrar encargos y novedades de conversaciones sin leer tu catálogo privado, agenda ni memoria.</p>
@@ -105,8 +106,9 @@ export function connections(){
    </article>
    <article class="sub-card">
      <div class="card-head"><strong>Muse</strong><span class="p-badge p-state-review" data-agent-badge="muse"><i class="dot"></i>Enlace disponible</span></div>
-     <p class="muted prose">Pega únicamente este enlace MCP en Muse y autoriza el acceso en pantalla una vez si el cliente admite autorización interactiva. «Muse conectado» permanecerá pendiente hasta comprobar el primer acceso real desde Muse.</p>
+     <p class="muted prose">Pega únicamente este enlace MCP en Muse y autoriza el acceso en pantalla una vez si el cliente admite autorización interactiva. El estado distingue enlace disponible, autorizado, primer uso y primer informe; nunca presupone lectura automática de otras conversaciones ni vinculación real por el nombre de la conexión.</p>
      <div class="linkrow"><code class="mcpurl" id="museMcpEndpoint">${mcpUrl}</code><button type="button" class="btn primary" id="copyMuseMcp">Copiar enlace MCP</button></div>
+     <small class="muted" id="museStatusNote">Pendiente de verificar desde el producto Muse real.</small>
    </article>
  </div>
  <div class="prompt-box">
@@ -195,10 +197,25 @@ export function mountConnections(announce){
      const matches=items.filter(it=>String(it.client_name).toLowerCase()===target||String(it.client_name).toLowerCase().startsWith(target+'-'))
      const canReport=matches.some(it=>Array.isArray(it.scopes)&&(it.scopes.includes('updates.report')||it.scopes.includes('delegations.report')))
      const reported=matches.some(it=>Number(it.reports_count||0)>0 || Number(it.updates_count||0)>0)
+     const oauthAuthorized=matches.some(it=>it.auth_method==='oauth')
      const oauthUsed=matches.some(it=>it.auth_method==='oauth' && it.last_used_at)
-     if(reported){badge.className='p-badge p-state-done';badge.innerHTML='<i class="dot"></i>Primer informe recibido'}
-     else if(target==='muse' && oauthUsed){badge.className='p-badge p-state-done';badge.innerHTML='<i class="dot"></i>Muse conectado'}
-     else if(target==='muse'){badge.className='p-badge p-state-review';badge.innerHTML='<i class="dot"></i>Enlace disponible'}
+     const museNote=$('museStatusNote')
+     if(reported){
+       badge.className='p-badge p-state-done';badge.innerHTML='<i class="dot"></i>Primer informe recibido'
+       if(target==='muse'&&museNote)museNote.textContent='Se registró al menos un informe. Confirma que corresponda al producto Muse real.'
+     }
+     else if(target==='muse' && oauthUsed){
+       badge.className='p-badge p-state-review';badge.innerHTML='<i class="dot"></i>Primer uso registrado'
+       if(museNote)museNote.textContent='Se detectó uso OAuth con un nombre coincidente. Confirma en la lista si corresponde a Muse real.'
+     }
+     else if(target==='muse' && oauthAuthorized){
+       badge.className='p-badge p-state-review';badge.innerHTML='<i class="dot"></i>Autorizado (sin uso)'
+       if(museNote)museNote.textContent='Hay una autorización OAuth pendiente de su primera consulta MCP.'
+     }
+     else if(target==='muse'){
+       badge.className='p-badge p-state-review';badge.innerHTML='<i class="dot"></i>Enlace disponible'
+       if(museNote)museNote.textContent='Pendiente de verificar desde el producto Muse real.'
+     }
      else if(canReport){badge.className='p-badge p-state-review';badge.innerHTML='<i class="dot"></i>Clave de informe creada (sin informes)'}
      else if(matches.length>0){badge.className='p-badge p-state-unknown';badge.innerHTML='<i class="dot"></i>Sin permiso de informe'}
      else{badge.className='p-badge p-state-unknown';badge.innerHTML='<i class="dot"></i>Sin vincular'}

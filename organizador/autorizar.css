@@ -59,6 +59,17 @@
   color: #d3d3d6;
 }
 
+.oauth-scope-note {
+  font-size: 12px;
+  color: #f4c76b;
+  background: rgba(244, 199, 107, 0.08);
+  border: 1px solid rgba(244, 199, 107, 0.25);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 0 0 16px;
+  line-height: 1.5;
+}
+
 .oauth-scopes-list {
   display: grid;
   gap: 10px;
