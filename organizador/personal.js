@@ -1,4 +1,4 @@
-import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS,AI_UPDATE_TYPE_LABELS,AI_UPDATE_WA_LABELS} from './orchestrator-store.js?v=13'
+import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS,AI_UPDATE_TYPE_LABELS,AI_UPDATE_WA_LABELS} from './orchestrator-store.js?v=14'
 import {cover,projectStatus} from './datos.js?v=8'
 const cloudLangClass={Python:'python',HTML:'html',JavaScript:'javascript',CSS:'css',TypeScript:'typescript'}
 const monthName = (day, options) => {
@@ -288,7 +288,7 @@ function renderAiUpdatesInbox({state:s,esc,icon}){
         <div class="aiu-status-row">
           <small>Recibido: ${esc(formatLocalDateTime(u.received_at,tz))}</small>
           <small>Panel: ${u.owner_read_at?'Leído en Zafiro':'Sin leer'}</small>
-          <small>${esc(waLabel)}${u.outbox_error?` · ${esc(u.outbox_error)}`:''}</small>
+          <small>${esc(waLabel)}${waState==='failed'&&!u.outbox_delivery_uncertain?' · Puedes reintentar el aviso':''}</small>
         </div>
       </div>
       <div class="delegation-actions">

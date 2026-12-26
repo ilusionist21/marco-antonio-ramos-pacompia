@@ -1,4 +1,4 @@
-import {calendar} from './personal.js?v=12'
+import {calendar} from './personal.js?v=13'
 import {
   DEFAULT_TIMEZONE,
   INTEGRATION_STATUS_LABELS,
@@ -15,7 +15,7 @@ import {
   getEventBounds,
   getOwnerSession,
   localDateString,
-} from './orchestrator-store.js?v=13'
+} from './orchestrator-store.js?v=14'
 
 function renderAuthBanner(state, esc, icon) {
   const sess = getOwnerSession()
@@ -433,16 +433,22 @@ export function renderAutomationsView({ state, esc, icon }) {
         <div class="mini-list">
           ${state.jobs.map(j => {
             const res = j.last_result && typeof j.last_result === 'object' ? j.last_result : null
-            const resNote = res && j.job_key === 'check_web_watches' && Number.isFinite(res.due_watches)
+            const isWatchJob = j.job_key === 'check_web_watches'
+            const resNote = res && isWatchJob && Number.isFinite(res.due_watches)
               ? ` · Vencidas: ${res.due_watches} · HTTP: ${res.http_calls ?? 0}`
               : ''
+            const workerPending = isWatchJob && state.watch_worker_ready === false
+            const statusText = workerPending
+              ? 'Programador activo · conexión del trabajador pendiente'
+              : (j.last_status || 'sin ejecutar')
+            const dotCls = workerPending ? 'review' : (j.last_status === 'success' ? 'active' : j.last_status === 'failed' ? 'paused' : 'review')
             const nextTxt = j.next_run_at ? ` · Próxima: ${formatLocalDateTime(j.next_run_at, tz)}` : ''
             return `
             <div class="mini-item">
-              <span class="dot ${j.last_status === 'success' ? 'active' : j.last_status === 'failed' ? 'paused' : 'review'}"></span>
+              <span class="dot ${dotCls}"></span>
               <div class="growz">
                 <strong>${esc(j.title || j.job_key)}</strong>
-                <small>${esc(j.cron_expression || j.schedule_cron || '')} · Estado: ${esc(j.last_status || 'sin ejecutar')} · Última: ${esc(formatLocalDateTime(j.last_run_at, tz))}${esc(nextTxt)}${esc(resNote)}</small>
+                <small>${esc(j.cron_expression || j.schedule_cron || '')} · Estado: ${esc(statusText)} · Última: ${esc(formatLocalDateTime(j.last_run_at, tz))}${esc(nextTxt)}${esc(resNote)}</small>
                 ${j.last_error ? `<small class="slot-err">${esc(j.last_error)}</small>` : ''}
               </div>
             </div>`

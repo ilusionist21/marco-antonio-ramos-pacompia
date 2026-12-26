@@ -91,6 +91,7 @@ export function defaultOrchestratorState() {
     billing_status: 'unknown_unverified',
     cost_usd: null,
     google_oauth_configured: false,
+    watch_worker_ready: null,
     credential_counts: {},
     profile: {
       full_name: '',
@@ -387,6 +388,7 @@ export function applyCloudOverview(cloud, pendingOps = []) {
     billing_status: cloud.billing_status || 'unknown_unverified',
     cost_usd: cloud.cost_usd ?? null,
     google_oauth_configured: Boolean(cloud.google_oauth_configured),
+    watch_worker_ready: typeof cloud.watch_worker_ready === 'boolean' ? cloud.watch_worker_ready : null,
     credential_counts: cloud.credential_counts || {},
     catalog:cloud.projects || [],
     profile: {
