@@ -1,4 +1,4 @@
-import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=12'
+import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=13'
 import { confirmAction } from './avisos.js?v=2'
 export const mcpUrl='https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/proyectos-mcp'
 const reportsApiUrl='https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/orchestrator-api/agents/reports'
@@ -99,13 +99,13 @@ export function connections(){
  <div class="linkrow"><code class="mcpurl" id="updatesEndpoint">${updatesApiUrl}</code><button class="btn" id="copyUpdatesUrl">Copiar URL novedades</button></div>
  <div class="bridge-grid" id="externalAgentCards">
    <article class="sub-card">
-     <div class="card-head"><strong>Dots (OpenAI)</strong><span class="p-badge p-state-unknown" data-agent-badge="dots"><i class="dot"></i>Sin vincular</span></div>
-     <p class="muted prose">Vía: servidor MCP remoto Streamable HTTP (plugin personalizado). Requiere confirmar plataforma/OAuth si tu cliente no admite cabecera Bearer directa.</p>
+     <div class="card-head"><strong>Dots</strong><span class="p-badge p-state-unknown" data-agent-badge="dots"><i class="dot"></i>Sin vincular</span></div>
+     <p class="muted prose">Plataforma pendiente de confirmar. Puede enviar informes al invocar la herramienta MCP o la API con cabecera Bearer cuando el cliente lo admita; no presupone avisos automáticos en segundo plano ni lectura de conversaciones.</p>
      <button type="button" class="btn primary" data-issue-agent="dots">Crear clave mínima para Dots</button>
    </article>
    <article class="sub-card">
-     <div class="card-head"><strong>Muse (Meta)</strong><span class="p-badge p-state-unknown" data-agent-badge="muse"><i class="dot"></i>Sin vincular</span></div>
-     <p class="muted prose">Vía: conector personalizado Streamable HTTP (<code>Authorization: Bearer</code> en bóveda o <code>settings.json</code> en Muse Code) o POST HTTP a la ruta de informes.</p>
+     <div class="card-head"><strong>Muse</strong><span class="p-badge p-state-unknown" data-agent-badge="muse"><i class="dot"></i>Sin vincular</span></div>
+     <p class="muted prose">Plataforma pendiente de confirmar. Puede enviar informes al invocar la herramienta MCP o la API con cabecera Bearer cuando el cliente lo admita; no presupone avisos automáticos en segundo plano ni lectura de conversaciones.</p>
      <button type="button" class="btn primary" data-issue-agent="muse">Crear clave mínima para Muse</button>
    </article>
  </div>
@@ -192,10 +192,12 @@ export function mountConnections(announce){
    for(const target of ['dots','muse']){
      const badge=document.querySelector(`[data-agent-badge="${target}"]`)
      if(!badge)continue
-     const matches=items.filter(it=>String(it.client_name).startsWith(target+'-'))
+     const matches=items.filter(it=>String(it.client_name).toLowerCase()===target||String(it.client_name).toLowerCase().startsWith(target+'-'))
+     const canReport=matches.some(it=>Array.isArray(it.scopes)&&(it.scopes.includes('updates.report')||it.scopes.includes('delegations.report')))
      const reported=matches.some(it=>Number(it.reports_count||0)>0 || Number(it.updates_count||0)>0)
      if(reported){badge.className='p-badge p-state-done';badge.innerHTML='<i class="dot"></i>Primer informe recibido'}
-     else if(matches.length>0){badge.className='p-badge p-state-review';badge.innerHTML='<i class="dot"></i>Conectado (sin informes)'}
+     else if(canReport){badge.className='p-badge p-state-review';badge.innerHTML='<i class="dot"></i>Clave de informe creada (sin informes)'}
+     else if(matches.length>0){badge.className='p-badge p-state-unknown';badge.innerHTML='<i class="dot"></i>Sin permiso de informe'}
      else{badge.className='p-badge p-state-unknown';badge.innerHTML='<i class="dot"></i>Sin vincular'}
    }
    const box=$('clientList');box.replaceChildren()

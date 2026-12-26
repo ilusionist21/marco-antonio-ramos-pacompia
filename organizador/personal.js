@@ -1,4 +1,4 @@
-import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS,AI_UPDATE_TYPE_LABELS,AI_UPDATE_WA_LABELS} from './orchestrator-store.js?v=12'
+import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS,AI_UPDATE_TYPE_LABELS,AI_UPDATE_WA_LABELS} from './orchestrator-store.js?v=13'
 import {cover,projectStatus} from './datos.js?v=8'
 const cloudLangClass={Python:'python',HTML:'html',JavaScript:'javascript',CSS:'css',TypeScript:'typescript'}
 const monthName = (day, options) => {
@@ -269,7 +269,8 @@ function renderAiUpdatesInbox({state:s,esc,icon}){
     const href=safeHttpHref(u.conversation_url)
     const isGroupedReplies=u.replies&&u.replies.length>1
     const tLabel=isGroupedReplies?`${u.replies.length} respuestas en hilo`:(u.is_aggregate_count&&u.reported_count?`${AI_UPDATE_TYPE_LABELS[u.update_type]||u.update_type} (${u.reported_count} sin título)`:(AI_UPDATE_TYPE_LABELS[u.update_type]||u.update_type))
-    const waLabel=AI_UPDATE_WA_LABELS[u.whatsapp_status]||u.whatsapp_status
+    const waState=u.outbox_status&&['pending','processing','sent','delivered','failed','cancelled'].includes(u.outbox_status)&&u.whatsapp_status!=='skipped_muted'&&u.whatsapp_status!=='skipped_privacy'&&u.whatsapp_status!=='skipped_owner_source'?u.outbox_status:u.whatsapp_status
+    const waLabel=u.outbox_delivery_uncertain?'Envío incierto (sin reenviar)':(AI_UPDATE_WA_LABELS[waState]||waState)
     const projName=u.project_id?projById.get(u.project_id):''
     const delName=u.delegation_id?delById.get(u.delegation_id):''
     const headline=u.title||(u.is_aggregate_count&&u.reported_count?`${u.reported_count} conversación(es) nueva(s) sin títulos compartidos`:tLabel)
@@ -287,12 +288,13 @@ function renderAiUpdatesInbox({state:s,esc,icon}){
         <div class="aiu-status-row">
           <small>Recibido: ${esc(formatLocalDateTime(u.received_at,tz))}</small>
           <small>Panel: ${u.owner_read_at?'Leído en Zafiro':'Sin leer'}</small>
-          <small>${esc(waLabel)}</small>
+          <small>${esc(waLabel)}${u.outbox_error?` · ${esc(u.outbox_error)}`:''}</small>
         </div>
       </div>
       <div class="delegation-actions">
         ${href?`<a class="btn" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Abrir conversación ${icon('arrow-up-right')}</a>`:''}
         ${!u.owner_read_at?`<button type="button" class="btn" data-orch="aiu-read" data-id="${esc(u.id)}">Marcar leído</button>`:''}
+        ${(waState==='failed'||u.whatsapp_status==='failed')&&u.source_kind!=='owner_manual'?`<button type="button" class="btn" data-orch="aiu-retry-wa" data-id="${esc(u.id)}">Reintentar aviso</button>`:''}
         ${u.linked_task_id?`<span class="p-badge p-state-active"><i class="dot"></i>Tarea creada</span>`:`<button type="button" class="btn" data-orch="aiu-create-task" data-id="${esc(u.id)}">Crear tarea</button>`}
       </div>
     </article>`

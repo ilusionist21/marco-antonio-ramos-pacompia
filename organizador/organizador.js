@@ -1,5 +1,5 @@
-import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=13'
-import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=11'
+import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=14'
+import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=12'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
 import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
 
@@ -20,14 +20,14 @@ import {
   loginOwnerSession,
   logoutOwnerSession,
   savePendingOps,
-} from './orchestrator-store.js?v=12'
+} from './orchestrator-store.js?v=13'
 import {
   renderAgendaView,
   renderAICenterView,
   renderNotificationsView,
   renderAutomationsView,
   renderSettingsView,
-} from './control-views.js?v=13'
+} from './control-views.js?v=14'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
@@ -1380,6 +1380,15 @@ document.addEventListener('click', async event => {
         body: { id: el.dataset.id },
         summary: 'Crear tarea desde novedad',
         successMsg: 'Tarea creada y vinculada a la novedad.',
+      })
+      break
+    }
+    case 'aiu-retry-wa': {
+      await mutateCloud('/agents/updates/retry-outbox', {
+        method: 'POST',
+        body: { id: el.dataset.id },
+        summary: 'Reintentar aviso WhatsApp',
+        successMsg: 'Aviso vuelto a poner en cola para envío autorizado.',
       })
       break
     }

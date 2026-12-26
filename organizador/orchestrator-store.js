@@ -69,13 +69,15 @@ export const AI_UPDATE_TYPE_LABELS = {
 
 export const AI_UPDATE_WA_LABELS = {
   not_requested: 'Sin aviso por WhatsApp',
-  pending: 'WhatsApp pendiente',
+  pending: 'En cola WhatsApp',
+  processing: 'Enviando por WhatsApp',
   sent: 'Enviado por WhatsApp',
   delivered: 'Entregado por WhatsApp',
   skipped_muted: 'Origen silenciado',
   skipped_privacy: 'Omitido por privacidad',
   skipped_owner_source: 'Anotado por Marco',
-  failed: 'Error de envío WhatsApp',
+  cancelled: 'Cancelado antes del envío',
+  failed: 'Fallo de envío (recuperable)',
 }
 
 /**

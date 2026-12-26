@@ -1,4 +1,4 @@
-import {calendar} from './personal.js?v=11'
+import {calendar} from './personal.js?v=12'
 import {
   DEFAULT_TIMEZONE,
   INTEGRATION_STATUS_LABELS,
@@ -15,7 +15,7 @@ import {
   getEventBounds,
   getOwnerSession,
   localDateString,
-} from './orchestrator-store.js?v=12'
+} from './orchestrator-store.js?v=13'
 
 function renderAuthBanner(state, esc, icon) {
   const sess = getOwnerSession()
@@ -431,14 +431,22 @@ export function renderAutomationsView({ state, esc, icon }) {
       <article class="orch-card">
         <div class="card-head"><h3>Trabajos programados (pg_cron)</h3></div>
         <div class="mini-list">
-          ${state.jobs.map(j => `
+          ${state.jobs.map(j => {
+            const res = j.last_result && typeof j.last_result === 'object' ? j.last_result : null
+            const resNote = res && j.job_key === 'check_web_watches' && Number.isFinite(res.due_watches)
+              ? ` · Vencidas: ${res.due_watches} · HTTP: ${res.http_calls ?? 0}`
+              : ''
+            const nextTxt = j.next_run_at ? ` · Próxima: ${formatLocalDateTime(j.next_run_at, tz)}` : ''
+            return `
             <div class="mini-item">
               <span class="dot ${j.last_status === 'success' ? 'active' : j.last_status === 'failed' ? 'paused' : 'review'}"></span>
               <div class="growz">
                 <strong>${esc(j.title || j.job_key)}</strong>
-                <small>${esc(j.schedule_cron || '')} · Estado: ${esc(j.last_status || 'sin ejecutar')} · Última: ${esc(formatLocalDateTime(j.last_run_at, tz))}</small>
+                <small>${esc(j.cron_expression || j.schedule_cron || '')} · Estado: ${esc(j.last_status || 'sin ejecutar')} · Última: ${esc(formatLocalDateTime(j.last_run_at, tz))}${esc(nextTxt)}${esc(resNote)}</small>
+                ${j.last_error ? `<small class="slot-err">${esc(j.last_error)}</small>` : ''}
               </div>
-            </div>`).join('') || '<p class="muted">Inicia sesión para consultar los trabajos programados en PostgreSQL.</p>'}
+            </div>`
+          }).join('') || '<p class="muted">Inicia sesión para consultar los trabajos programados en PostgreSQL.</p>'}
         </div>
       </article>
 
