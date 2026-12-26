@@ -1,8 +1,9 @@
-import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=8'
-import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=6'
-import { owner, states, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js'
+import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=9'
+import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=7'
+import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
+import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
 
-import { chatgptUrl, linkStatus, pair, disconnect, scheduleCatalog } from './conexion.js'
+import { chatgptUrl, linkStatus, pair, disconnect, scheduleCatalog } from './conexion.js?v=2'
 import {
   DEFAULT_TIMEZONE,
   apiRequest,
@@ -19,14 +20,14 @@ import {
   loginOwnerSession,
   logoutOwnerSession,
   savePendingOps,
-} from './orchestrator-store.js?v=7'
+} from './orchestrator-store.js?v=8'
 import {
   renderAgendaView,
   renderAICenterView,
   renderNotificationsView,
   renderAutomationsView,
   renderSettingsView,
-} from './control-views.js?v=8'
+} from './control-views.js?v=9'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
@@ -65,7 +66,6 @@ let view = 'all'
 let mode = 'grid'
 let selected = null
 let snapshot = null
-let toastTimer
 let restore = null
 let editing = null
 let busy = false
@@ -94,12 +94,8 @@ const isCollection = () => view === 'tasks' || view === 'notes'
 const findProject = id => projects.find(p => p.id === Number(id))
 const sortByName = (a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })
 
-function announce(message) {
-  const toast = $('#toast')
-  clearTimeout(toastTimer)
-  toast.textContent = message
-  toast.hidden = false
-  toastTimer = setTimeout(() => { toast.hidden = true }, 3800)
+function announce(message, tone) {
+  void notify({ text: message, tone })
 }
 function warn(message) {
   $('#warning').textContent = message
@@ -167,12 +163,13 @@ function nav() {
     $('#views').insertAdjacentHTML('afterbegin',`<button class="nav" data-orch="go" data-target="library" aria-current="${section==='library'?'page':'false'}">${icon('folders')}Mis proyectos<span>${orchState.catalog.length}</span></button>`)
   }
   $('#statuses').innerHTML = Object.entries(states).map(([key, text]) =>
-    `<button class="nav ${key}" data-action="status" data-state="${key}" aria-pressed="${section === 'projects' && $('#state').value === key}">
+    `<button class="nav p-state-${key}" data-action="status" data-state="${key}" aria-pressed="${section === 'projects' && $('#state').value === key}">
     <i class="dot"></i>${text}<span>${projects.filter(p => p.state === key).length}</span></button>`).join('')
 }
 function stateSelect(p) {
-  return `<label class="badge ${p.state}"><i class="dot"></i>${states[p.state]}${icon('chevron-down')}
-    <select aria-label="Estado de ${p.name}" data-status="${p.id}">${stateOptions(p.state)}</select></label>`
+  const st = projectStatus(p.state)
+  return `<label class="badge p-state-${st.key}"><i class="dot"></i>${esc(st.label)}${icon('chevron-down')}
+    <select aria-label="Estado de ${esc(p.name)}" data-status="${p.id}">${stateOptions(p.state)}</select></label>`
 }
 function favorite(p) {
   return button('star', 'star', (p.star ? 'Quitar de favoritos' : 'Añadir a favoritos') + ' · ' + p.name, `aria-pressed="${p.star}"`)
@@ -181,7 +178,8 @@ function metadata(p) {
   const lang = p.language ? `<span class="language ${langClass[p.language] || ''}"><i class="dot"></i>${esc(p.language)}</span>`
     : (p.fork ? `<span>${icon('git-fork')} Fork</span>` : `<span>${icon('folder-git-2')} GitHub</span>`)
   const date = p.pushed_at ? new Date(p.pushed_at).toLocaleDateString('es-PE', { dateStyle: 'long' }) : ''
-  return `<div class="metadata">${lang}<span class="middot">·</span><span title="Último envío a GitHub${date ? ' el ' + date : ''}">${age(p.pushed_at)}</span></div>`
+  const arch = p.archived ? `<span class="p-badge p-state-archived"><i class="dot"></i>Archivado</span>` : ''
+  return `<div class="metadata">${lang}<span class="middot">·</span><span title="Último envío a GitHub${date ? ' el ' + date : ''}">${age(p.pushed_at)}</span>${arch}</div>`
 }
 function card(p) {
   const total = p.tasks.length
@@ -239,7 +237,7 @@ function renderKanban(visible) {
   return `<div class="kanban-board">${Object.entries(states).map(([key, label]) => {
     const col = visible.filter(p => p.state === key)
     return `<section class="kanban-col">
-      <header class="kanban-head"><i class="dot ${key}"></i>${esc(label)}<span>${col.length}</span></header>
+      <header class="kanban-head p-state-${key}"><span class="p-badge p-state-${key}"><i class="dot"></i>${esc(label)}</span><span>${col.length}</span></header>
       ${col.map(card).join('') || '<p class="muted">Sin proyectos</p>'}
     </section>`
   }).join('')}</div>`
@@ -366,7 +364,7 @@ function closeDialog() {
 function errorInDialog(message) {
   const error = $('#dialog .error')
   if (error) error.textContent = message
-  else alert(message)
+  else void showError({ text: message })
 }
 function editor(kind, p) {
   const task = kind === 'tasks'
@@ -416,6 +414,7 @@ function details(p, focus) {
       <h2 id="dialog-title">${p.name}</h2>
       ${summaryEditor(p)}
       <div class="detail-meta">${stateSelect(p)}
+        ${p.archived ? `<span class="p-badge p-state-archived"><i class="dot"></i>Archivado</span>` : ''}
         <span>${icon(p.private ? 'lock' : 'globe')}${p.private ? 'Privado' : 'Público'}</span>
         <a class="text" href="${projectLink(p)}" ${external}>GitHub ${icon('arrow-up-right')}</a>
       </div>
@@ -582,22 +581,35 @@ function refreshProject(p, focus) {
   render()
   if (p === selected) details(p, focus)
 }
-function editItem(p, row, remove) {
+async function editItem(p, row, remove) {
   const { kind, index } = row.dataset
+  const idx = Number(index)
   const list = p[kind]
+  const target = list[idx]
+  if (!target) return
   if (remove) {
-    if (!confirm(kind === 'tasks' ? '¿Eliminar esta tarea?' : '¿Eliminar esta nota?')) return
-    list.splice(index, 1)
+    const ok = await confirmAction({
+      title: kind === 'tasks' ? '¿Eliminar esta tarea?' : '¿Eliminar esta nota?',
+      text: 'Se quitará de esta ficha local. Puedes volver a añadirla cuando quieras.',
+      confirmText: kind === 'tasks' ? 'Eliminar tarea' : 'Eliminar nota',
+      cancelText: 'Cancelar',
+      tone: 'danger',
+    })
+    if (!ok) return
+    const currentIdx = list[idx] === target ? idx : list.indexOf(target)
+    if (currentIdx === -1) return
+    list.splice(currentIdx, 1)
     if (editing?.kind === kind) editing = null
     refreshProject(p)
+    announce(kind === 'tasks' ? 'Tarea eliminada (local).' : 'Nota eliminada (local).', 'success')
   } else {
-    editing = { kind, index: Number(index) }
+    editing = { kind, index: idx }
     details(p, kind)
   }
 }
 
 
-document.addEventListener('click', event => {
+document.addEventListener('click', async event => {
   const el = event.target.closest('[data-action]')
   if (!el) return
   const action = el.dataset.action
@@ -643,30 +655,61 @@ document.addEventListener('click', event => {
     case 'cancel-description': $('.about').outerHTML = summaryEditor(p); break
     case 'tasks': case 'notes': details(p, action); break
     case 'close': closeDialog(); break
-    case 'edit': case 'delete': editItem(p, el.closest('.entry'), action === 'delete'); break
+    case 'edit': case 'delete': await editItem(p, el.closest('.entry'), action === 'delete'); break
     case 'cancel-edit': {
       const kind = editing.kind
       editing = null
       details(p, kind)
       break
     }
-    case 'remove':
-      if (confirm(`¿Quitar ${p.name} y eliminar sus tareas y notas locales? El repositorio seguirá en GitHub. Si es público, volverá a aparecer al sincronizar.`)) {
-        projects = projects.filter(item => item !== p)
-        closeDialog()
-        resetFilters()
-        save()
-        render()
-      }
+    case 'remove': {
+      if (!p) break
+      const ok = await confirmAction({
+        title: '¿Quitar este proyecto de tus fichas?',
+        text: 'Se eliminarán sus tareas y notas locales. El repositorio seguirá en GitHub y podrá reaparecer al sincronizar.',
+        confirmText: 'Quitar ficha',
+        cancelText: 'Cancelar',
+        tone: 'danger',
+      })
+      if (!ok || !projects.includes(p)) break
+      projects = projects.filter(item => item !== p)
+      closeDialog()
+      resetFilters()
+      save()
+      render()
+      announce('Ficha local quitada.', 'success')
       break
+    }
     case 'add': addDialog(); break
     case 'mcp': menu(false); switchSection('connections'); $('#mcp-link')?.scrollIntoView({block:'center'}); break
     case 'publish':
-      if (!linkStatus().conflict || confirm('¿Reemplazar el catálogo de IA con las fichas de este navegador?')) scheduleCatalog(true)
+      if (!linkStatus().conflict) {
+        scheduleCatalog(true)
+      } else {
+        const ok = await confirmAction({
+          title: '¿Reemplazar el catálogo de IA?',
+          text: 'El catálogo remoto cambió en otro dispositivo. Si continúas, se sobrescribirá con las fichas de este navegador.',
+          confirmText: 'Reemplazar catálogo',
+          cancelText: 'Cancelar',
+          tone: 'warning',
+        })
+        if (ok) scheduleCatalog(true)
+      }
       break
-    case 'disconnect':
-      if (confirm('¿Detener los envíos desde este navegador? Las IA conservarán acceso al último catálogo enviado.')) disconnect()
+    case 'disconnect': {
+      const ok = await confirmAction({
+        title: '¿Detener los envíos desde este navegador?',
+        text: 'Las IA conservarán acceso al último catálogo enviado hasta que vuelvas a vincular.',
+        confirmText: 'Detener envíos',
+        cancelText: 'Cancelar',
+        tone: 'danger',
+      })
+      if (ok) {
+        disconnect()
+        announce('Envíos detenidos en este navegador.', 'info')
+      }
       break
+    }
     case 'backup': menu(false); backups(); break
     case 'download': download(); break
     case 'import': $('#file').click(); break
@@ -675,7 +718,7 @@ document.addEventListener('click', event => {
       save()
       closeDialog()
       switchView('all')
-      announce('Copia restaurada.')
+      announce('Copia restaurada.', 'success')
       break
   }
 })
@@ -691,6 +734,7 @@ document.addEventListener('change', event => {
       el.closest('label').outerHTML = stateSelect(p)
       save()
       render()
+      announce(`Estado actualizado a ${projectStatus(p.state).label} (local).`, 'success')
     }
   } else if (el.hasAttribute('data-check')) {
     const p = findProject(el.closest('[data-id]').dataset.id)
@@ -707,6 +751,7 @@ dialog.addEventListener('submit', event => {
     $('.about').outerHTML = summaryEditor(selected)
     save()
     render()
+    announce('Cambios guardados (local).', 'success')
     return
   }
   if (form.id === 'manual') {
@@ -737,9 +782,13 @@ dialog.addEventListener('submit', event => {
   field.value = ''
   refreshProject(selected, kind)
 })
-dialog.addEventListener('cancel', event => { event.preventDefault(); closeDialog() })
+dialog.addEventListener('cancel', event => {
+  event.preventDefault()
+  if (isAlertOpen()) return
+  closeDialog()
+})
 dialog.addEventListener('click', event => {
-  if (event.target !== dialog) return
+  if (isAlertOpen() || event.target !== dialog) return
   const box = dialog.getBoundingClientRect()
   if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) closeDialog()
 })
@@ -801,6 +850,7 @@ async function start() {
   render()
   updateStatus()
   scheduleCatalog()
+  void preloadAlerts()
   if (location.hash==='#whatsapp'||location.hash==='#conexiones') section='connections'
   await prepareLogin(refreshCloud)
 }
@@ -843,13 +893,13 @@ async function mutateCloud(path, { method = 'POST', body, summary, successMsg })
   } catch (err) {
     if (err.isOffline) {
       queuePendingOp(path, method, body, summary, err.message)
-      announce('Sin conexión: la operación quedó pendiente en este navegador.')
+      announce('Sin conexión: la operación quedó pendiente en este navegador.', 'warning')
     } else if (err.code === 'SESSION_EXPIRED' || err.code === 'UNAUTHENTICATED') {
       orchState = loadOrchestratorState()
       render()
-      announce(err.message)
+      announce(err.message, 'warning')
     } else {
-      announce(err.message || 'El servidor rechazó la operación.')
+      announce(err.message || 'El servidor rechazó la operación. Inténtalo nuevamente.', 'error')
     }
     return { ok: false, error: err.message }
   }
@@ -949,14 +999,23 @@ document.addEventListener('click', async event => {
         <button class="btn primary" type="submit">${icon('plus')}Guardar</button>
       </form>`)
       break
-    case 'del-event':
-      if (!confirm('¿Eliminar este bloque de la agenda en el servidor?')) break
-      await mutateCloud(`/calendar/events?id=${encodeURIComponent(el.dataset.id)}`, {
+    case 'del-event': {
+      const eventId = el.dataset.id
+      const ok = await confirmAction({
+        title: '¿Eliminar este bloque de agenda?',
+        text: 'Se eliminará del servidor y dejará de aparecer en tu calendario.',
+        confirmText: 'Eliminar bloque',
+        cancelText: 'Cancelar',
+        tone: 'danger',
+      })
+      if (!ok || !eventId) break
+      await mutateCloud(`/calendar/events?id=${encodeURIComponent(eventId)}`, {
         method: 'DELETE',
         summary: 'Eliminar evento',
         successMsg: 'Bloque eliminado en Supabase.',
       })
       break
+    }
     case 'new-reminder':
       compact('Nuevo recordatorio', `<form id="orch-rem-form" class="settings-form">
         <label>Recordatorio<input name="title" required placeholder="Ej. Revisar despliegue el viernes"></label>
@@ -1011,14 +1070,23 @@ document.addEventListener('click', async event => {
         <button class="btn primary" type="submit">${icon('save')}Guardar en servidor</button>
       </form>`)
       break
-    case 'del-memory':
-      if (!confirm('¿Archivar este recuerdo en la memoria central?')) break
-      await mutateCloud(`/memories?id=${encodeURIComponent(el.dataset.id)}`, {
+    case 'del-memory': {
+      const memId = el.dataset.id
+      const ok = await confirmAction({
+        title: '¿Archivar este recuerdo?',
+        text: 'Dejará de aparecer como activo en tu memoria central y para tus asistentes.',
+        confirmText: 'Archivar recuerdo',
+        cancelText: 'Cancelar',
+        tone: 'danger',
+      })
+      if (!ok || !memId) break
+      await mutateCloud(`/memories?id=${encodeURIComponent(memId)}`, {
         method: 'DELETE',
         summary: 'Archivar memoria',
         successMsg: 'Recuerdo archivado en Supabase.',
       })
       break
+    }
     case 'new-decision':
       compact('Registrar decisión técnica', `<form id="orch-dec-form" class="settings-form">
         <label>Título<input name="title" required placeholder="Ej. Usar Supabase Edge Functions"></label>

@@ -1,4 +1,5 @@
-import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=7'
+import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=8'
+import { confirmAction } from './avisos.js?v=2'
 export const mcpUrl='https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/proyectos-mcp'
 const api=mcpUrl.replace('proyectos-mcp','zafiro-acceso')
 const $=id=>document.getElementById(id)
@@ -140,7 +141,7 @@ export function mountConnections(announce){
    }catch(e){clock.textContent=e.message}
    finally{issue.disabled=false}
  }
- function copy(id){return async()=>{try{await navigator.clipboard.writeText($(id).textContent);announce('Copiado.')}catch{announce('Selecciona y copia el texto manualmente.')}}}
+ function copy(id){return async()=>{try{await navigator.clipboard.writeText($(id).textContent);announce(id==='endpoint'?'Enlace copiado':'Clave copiada','success')}catch{announce('Selecciona y copia el texto manualmente.','warning')}}}
  $('copyUrl').onclick=copy('endpoint');$('copyToken').onclick=copy('newToken')
  $('hideToken').onclick=()=>{$('newToken').textContent='';$('clientResult').hidden=true}
  async function list(){
@@ -162,8 +163,19 @@ export function mountConnections(announce){
      if(item.revocable){
        const revoke=document.createElement('button')
        revoke.type='button';revoke.className='btn';revoke.textContent='Revocar'
-       revoke.onclick=async()=>{if(!confirm('¿Revocar el acceso de '+item.client_name+'?'))return
-         try{await rpc('revoke',{id:item.id});$('hideToken').click();await list()}catch(e){notice.textContent=e.message}}
+       revoke.onclick=async()=>{
+         const ok=await confirmAction({
+           title:'¿Revocar el acceso?',
+           text:`La clave de ${item.client_name} dejará de funcionar de inmediato.`,
+           confirmText:'Revocar acceso',
+           cancelText:'Cancelar',
+           tone:'danger',
+         })
+         if(!ok||!visible())return
+         revoke.disabled=true
+         try{await rpc('revoke',{id:item.id});$('hideToken').click();announce('Acceso revocado.','success');await list()}catch(e){notice.textContent=e.message;announce(e.message,'error')}
+         finally{revoke.disabled=false}
+       }
        row.append(revoke)
      }
      box.append(row)

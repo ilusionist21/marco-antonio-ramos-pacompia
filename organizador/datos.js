@@ -2,8 +2,21 @@ export const owner = 'ilusionist21'
 export const states = {
   active: 'Activo',
   review: 'Por revisar',
-  paused: 'En pausa',
+  paused: 'Suspendido',
   done: 'Completado'
+}
+export const projectStatusMeta = {
+  active: { key: 'active', label: 'Activo', dark: '#4ADE80', light: '#116537' },
+  paused: { key: 'paused', label: 'Suspendido', dark: '#60A5FA', light: '#1E50B3' },
+  review: { key: 'review', label: 'Por revisar', dark: '#FBBF24', light: '#854300' },
+  done: { key: 'done', label: 'Completado', dark: '#C4B5FD', light: '#6B36B0' },
+  archived: { key: 'archived', label: 'Archivado', dark: '#B2BCCB', light: '#485667' },
+  unknown: { key: 'unknown', label: 'Sin estado', dark: '#B4B4BE', light: '#52525B' }
+}
+export function projectStatus(value, isArchived = false) {
+  if (isArchived === true || value === 'archived') return projectStatusMeta.archived
+  if (typeof value === 'string' && Object.hasOwn(projectStatusMeta, value)) return projectStatusMeta[value]
+  return projectStatusMeta.unknown
 }
 export const backupFormat = 'organizador-marco-v1'
 export const storageKey = 'marco:organizador:proyectos:v1'
@@ -13,8 +26,20 @@ const covers = new Map([
   ['pages-perfil-marco', 5], ['baileys-quickstart', 6]
 ])
 
+function stableHash(str) {
+  let h = 2166136261
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return h >>> 0
+}
+
 export function cover(project) {
-  return covers.get(project.name.toLowerCase()) ?? Math.abs(project.id) % 8
+  const name = String(project?.name || '').trim().toLowerCase()
+  if (covers.has(name)) return covers.get(name)
+  if (name) return stableHash(name) % 8
+  return 0
 }
 export function initialState(repo) {
   if (repo.archived) return 'paused'

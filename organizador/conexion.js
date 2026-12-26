@@ -1,4 +1,4 @@
-import { storageKey } from './datos.js'
+import { storageKey } from './datos.js?v=8'
 
 const linkKey = storageKey + ':enlace-mcp'
 const endpoint = 'https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/proyectos-mcp/panel'

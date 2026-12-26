@@ -1,4 +1,6 @@
-import {localDateString,formatLocalTime,localInputToIso} from './orchestrator-store.js?v=7'
+import {localDateString,formatLocalTime,localInputToIso} from './orchestrator-store.js?v=8'
+import {cover,projectStatus} from './datos.js?v=8'
+const cloudLangClass={Python:'python',HTML:'html',JavaScript:'javascript',CSS:'css',TypeScript:'typescript'}
 const monthName = (day, options) => {
   const str=new Date(day+'T12:00:00Z').toLocaleDateString('es-PE',{timeZone:'UTC',...options})
   return str[0].toUpperCase()+str.slice(1)
@@ -226,6 +228,19 @@ export function cloudProjects({state:s,icon,esc}){
  const list=s.catalog||[]
  return `<div class="rowz"><label class="zfind">${icon('search')}<input id="find-recall" type="search" aria-label="Buscar un proyecto" placeholder="Buscar un proyecto"></label>
  <button class="btn" data-action="view" data-view="all">${icon('hard-drive')} Abrir fichas locales</button></div>
- <div class="zfields">${list.map(p=>`<article class="pane recall"><header><small>${p.visibility==='private'?'Privado':'Público'} · ${esc(p.primary_language||'Proyecto')}</small><a class="icon" href="https://github.com/ilusionist21/${encodeURIComponent(p.name)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir repositorio">${icon('arrow-up-right')}</a></header><h2>${esc(p.name)}</h2><p class="zbody">${esc(p.short_description||'Sin descripción')}</p><button class="linkz lower" data-z="new-task" data-project="${esc(p.id)}">${icon('plus')} Añadir tarea</button></article>`).join('')}</div>
+ <div class="zfields">${list.map(p=>{
+   const st=projectStatus(p.status,p.archived===true)
+   const langCls=cloudLangClass[p.primary_language]||''
+   const langLabel=p.primary_language||'Proyecto'
+   return `<article class="pane recall cloud-card">
+   <div class="cover cloud-cover"><img src="recursos/paisaje-${cover(p)}.webp" alt="" loading="lazy"><span class="private cloud-vis">${icon(p.visibility==='private'?'lock':'globe')}${p.visibility==='private'?'Privado':'Público'}</span><a class="icon cover-link" href="https://github.com/ilusionist21/${encodeURIComponent(p.name)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir ${esc(p.name)} en GitHub">${icon('arrow-up-right')}</a></div>
+   <div class="cloud-body">
+     <div class="cloud-meta"><span class="p-badge p-state-${st.key}"><i class="dot"></i>${esc(st.label)}</span><span class="language ${langCls}"><i class="dot"></i>${esc(langLabel)}</span></div>
+     <h2>${esc(p.name)}</h2>
+     <p class="zbody">${esc(p.short_description||'Sin descripción')}</p>
+     <button class="linkz lower" data-z="new-task" data-project="${esc(p.id)}">${icon('plus')} Añadir tarea</button>
+   </div>
+   </article>`
+ }).join('')}</div>
  <p id="no-recall" hidden>No hay proyectos que coincidan.</p>`
 }

@@ -1,4 +1,4 @@
-import { storageKey } from './datos.js'
+import { storageKey } from './datos.js?v=8'
 
 export const ORCH_KEY = storageKey + ':orchestrator:v2'
 export const PENDING_KEY = storageKey + ':orchestrator:pending:v1'
