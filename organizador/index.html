@@ -6,11 +6,11 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com https://hmnqwxtzadmendahyvyf.supabase.co; base-uri 'none'; object-src 'none'; form-action 'none'">
-  <title>Mis proyectos · Marco Antonio RP</title>
+  <title>Zafiro Orchestrator · Marco Antonio RP</title>
   <link rel="icon" href="recursos/zafiro.svg">
   <link rel="preload" href="recursos/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="estilos.css">
-  <script src="organizador.js?v=2" type="module"></script>
+  <link rel="stylesheet" href="estilos.css?v=3">
+  <script src="organizador.js?v=3" type="module"></script>
 </head>
 <body>
   <a class="skip" href="#main">Saltar al contenido</a>
@@ -21,7 +21,11 @@
       Zafiro
       <button class="icon mobile" data-action="menu" aria-label="Cerrar menú" data-icon="x"></button>
     </div>
-    <nav id="views" aria-label="Organizador"></nav>
+    <nav id="orch-nav" aria-label="Centro de control"></nav>
+    <section class="states">
+      <h2>Organizador</h2>
+      <nav id="views" aria-label="Organizador"></nav>
+    </section>
     <section class="states">
       <h2>Estados</h2>
       <nav id="statuses" aria-label="Filtrar por estado"></nav>
@@ -77,16 +81,18 @@
         <div class="modes" role="group" aria-label="Vista">
           <button class="icon" aria-label="Cuadrícula" data-action="grid" data-icon="layout-grid" title="Cuadrícula"></button>
           <button class="icon" aria-label="Lista" data-action="list" data-icon="list" title="Lista"></button>
+          <button class="icon" aria-label="Kanban" data-action="kanban" data-icon="panels-top-left" title="Kanban"></button>
         </div>
       </div>
       <div id="filter-fields" hidden>
-        <label>Lenguaje<select id="language"></select></label>
+        <label>Tecnología<select id="language"></select></label>
         <label>Visibilidad<select id="privacy"><option value="">Todos</option><option value="public">Públicos</option><option value="private">Privados</option></select></label>
         <label>Estado<select id="state"></select></label>
         <button class="text" data-action="clear">Limpiar filtros</button>
       </div>
       <div id="results" aria-live="polite" aria-atomic="true" class="sr"></div>
       <div id="content"></div>
+      <div id="orch-panel" hidden></div>
     </main>
   </div>
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>

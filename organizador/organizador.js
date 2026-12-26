@@ -1,24 +1,52 @@
 import { owner, states, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js'
 
 import { chatgptUrl, linkStatus, pair, disconnect, scheduleCatalog } from './conexion.js'
+import {
+  loadOrchestratorState,
+  saveOrchestratorState,
+  fetchCloudOverview,
+  computeProjectProgress,
+  buildDailyRecommendation,
+} from './orchestrator-store.js'
+import {
+  renderDashboardView,
+  renderAgendaView,
+  renderAICenterView,
+  renderMemoryView,
+  renderNotificationsView,
+  renderAutomationsView,
+  renderSettingsView,
+} from './control-views.js'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
 const dialog = $('#dialog')
 const search = $('#search')
+const orchSections = {
+  dashboard: ['Inicio', 'panels-top-left', 'Resumen general de tu asistente, agenda y siete inteligencias artificiales.'],
+  agenda: ['Agenda', 'clock-3', 'Calendario inteligente, bloques de trabajo y detección de conflictos.'],
+  'ai-center': ['Centro de IA', 'layers-3', 'Estado de los 7 roles lógicos, proveedores gratuitos y sincronización MCP.'],
+  memory: ['Memoria central', 'book-marked', 'Contexto compartido, decisiones técnicas y resúmenes entre plataformas.'],
+  notifications: ['Notificaciones', 'info', 'Novedades de GitHub, recordatorios, conflictos y alertas de cuota.'],
+  automations: ['Automatizaciones', 'circle-play', 'Reglas automáticas CUANDO/ENTONCES y trabajos programados en la nube.'],
+  settings: ['Configuración', 'settings-2', 'Perfil, zona horaria, modo de autonomía, integraciones y respaldo.'],
+}
 const views = {
-  all: ['Mis proyectos', 'layout-grid'],
+  all: ['Proyectos', 'layout-grid'],
   stars: ['Favoritos', 'star'],
   tasks: ['Tareas', 'square-check-big'],
   notes: ['Notas', 'notebook-text']
 }
 const subtitles = {
-  all: 'Organiza tus repositorios de GitHub con estados, tareas y notas.',
+  all: 'Organiza tus repositorios de GitHub con estados, avance, tareas y notas.',
   stars: 'Accede a los proyectos que marcaste con una estrella.',
   tasks: 'Consulta y completa las tareas de cada repositorio.',
   notes: 'Revisa tus ideas y decisiones por proyecto.'
 }
 let projects = []
+let orchState = loadOrchestratorState()
+let section = 'dashboard'
+let agendaMode = 'daily'
 let view = 'all'
 let mode = 'grid'
 let selected = null
@@ -89,6 +117,15 @@ function age(date) {
 }
 
 function nav() {
+  const unread = orchState.notifications.filter(n => !n.read).length
+  const onlineAI = orchState.providers.filter(p => p.enabled && p.status === 'connected').length
+  const orchCounts = {
+    notifications: unread || '',
+    'ai-center': `${onlineAI}/${orchState.providers.length}`,
+  }
+  $('#orch-nav').innerHTML = Object.entries(orchSections).map(([key, [title, image]]) =>
+    `<button class="nav" data-orch="go" data-target="${key}" aria-current="${section === key ? 'page' : 'false'}">
+    ${icon(image)}${title}${orchCounts[key] ? `<span>${orchCounts[key]}</span>` : ''}</button>`).join('')
   const counts = {
     all: projects.length,
     stars: projects.filter(p => p.star).length,
@@ -96,10 +133,10 @@ function nav() {
     notes: projects.reduce((sum, p) => sum + p.notes.length, 0)
   }
   $('#views').innerHTML = Object.entries(views).map(([key, [title, image]]) =>
-    `<button class="nav" data-action="view" data-view="${key}" aria-current="${key === view ? 'page' : 'false'}">
+    `<button class="nav" data-action="view" data-view="${key}" aria-current="${section === 'projects' && key === view ? 'page' : 'false'}">
     ${icon(image)}${title}<span>${counts[key]}</span></button>`).join('')
   $('#statuses').innerHTML = Object.entries(states).map(([key, text]) =>
-    `<button class="nav ${key}" data-action="status" data-state="${key}" aria-pressed="${$('#state').value === key}">
+    `<button class="nav ${key}" data-action="status" data-state="${key}" aria-pressed="${section === 'projects' && $('#state').value === key}">
     <i class="dot"></i>${text}<span>${projects.filter(p => p.state === key).length}</span></button>`).join('')
 }
 function stateSelect(p) {
@@ -117,6 +154,11 @@ function metadata(p) {
 }
 function card(p) {
   const total = p.tasks.length
+  const prog = computeProjectProgress(p)
+  const progHtml = `<div class="progress-wrap" title="Avance basado en tareas verificables">
+    <div class="progress-track"><div class="progress-fill" style="width:${prog.pct ?? 0}%"></div></div>
+    <span>${esc(prog.label)}</span>
+  </div>`
   return `<article class="project" data-id="${p.id}">
     <div class="cover"><img alt="" src="recursos/paisaje-${cover(p)}.webp" loading="lazy">
       ${p.private ? `<span class="private" title="Privado">${icon('lock')} Privado</span>` : ''}
@@ -127,6 +169,7 @@ function card(p) {
       <a class="external icon" href="${projectLink(p)}" ${external} aria-label="Abrir ${p.name} en GitHub" title="Abrir en GitHub">${icon('arrow-up-right')}</a></div>
       <p class="description">${esc(p.description || 'Añade una breve descripción del proyecto.')}</p>
       ${metadata(p)}
+      ${progHtml}
     </div>
     <div class="summary">${stateSelect(p)}
       <button data-action="tasks" aria-label="Tareas de ${p.name}" title="Tareas completadas">${icon('square-check-big')}${total - pending(p)}/${total}</button>
@@ -161,17 +204,54 @@ function empty(filtered) {
     <h2>${filtered ? 'Sin resultados' : label[view]}</h2>
     <button class="btn" data-action="${action}">${filtered ? 'Limpiar filtros' : view === 'all' ? 'Añadir repositorio' : 'Ver mis proyectos'}</button></div>`
 }
+function renderKanban(visible) {
+  return `<div class="kanban-board">${Object.entries(states).map(([key, label]) => {
+    const col = visible.filter(p => p.state === key)
+    return `<section class="kanban-col">
+      <header class="kanban-head"><i class="dot ${key}"></i>${esc(label)}<span>${col.length}</span></header>
+      ${col.map(card).join('') || '<p class="muted">Sin proyectos</p>'}
+    </section>`
+  }).join('')}</div>`
+}
 function render() {
+  nav()
+  const isProjects = section === 'projects'
+  $('.tools').hidden = !isProjects
+  $('#content').hidden = !isProjects
+  $('#orch-panel').hidden = isProjects
+  if (!isProjects) {
+    $('#filter-fields').hidden = true
+    const [secTitle, , secSubtitle] = orchSections[section]
+    $('#title').textContent = secTitle
+    $('#subtitle').textContent = secSubtitle
+    $('#section').textContent = secTitle
+    $('#total').textContent = section === 'dashboard' ? projects.length : section === 'notifications' ? orchState.notifications.length : ''
+    $('#total').hidden = !$('#total').textContent
+    document.title = secTitle + ' · Zafiro Orchestrator'
+    const ctx = { projects, state: orchState, agendaMode, esc, icon, age }
+    const viewsMap = {
+      dashboard: renderDashboardView,
+      agenda: renderAgendaView,
+      'ai-center': renderAICenterView,
+      memory: renderMemoryView,
+      notifications: renderNotificationsView,
+      automations: renderAutomationsView,
+      settings: renderSettingsView,
+    }
+    $('#orch-panel').innerHTML = (viewsMap[section] || renderDashboardView)(ctx)
+    return
+  }
+  $('#total').hidden = false
+  $('#section').textContent = 'Proyectos'
   const kind = isCollection()
   const q = fold(search.value.trim())
   const language = $('#language').value, privacy = $('#privacy').value, state = $('#state').value
   const filtered = !!(language || privacy || state)
   const langSet = [...new Set(projects.map(p => p.language || 'Otros'))].sort()
   $('#language').innerHTML = option('', 'Todos') + langSet.map(lang => option(lang, lang, language)).join('')
-  nav()
   $('#title').textContent = views[view][0]
   $('#subtitle').textContent = subtitles[view]
-  document.title = views[view][0] + ' · Marco Antonio RP'
+  document.title = views[view][0] + ' · Zafiro Orchestrator'
   search.placeholder = 'Buscar ' + (view === 'all' ? 'proyectos' : views[view][0].toLowerCase()) + '…'
   $('.modes').hidden = kind
   $('#filters').classList.toggle('filtered', filtered)
@@ -187,7 +267,7 @@ function render() {
     if (sort === 'pending') return pending(b) - pending(a) || sortByName(a, b)
     return (Date.parse(b.pushed_at) || 0) - (Date.parse(a.pushed_at) || 0) || sortByName(a, b)
   })
-  const html = visible.map(p => kind ? collection(p, q) : card(p)).join('')
+  const html = kind ? visible.map(p => collection(p, q)).join('') : mode === 'kanban' ? renderKanban(visible) : visible.map(card).join('')
   $('#content').className = kind ? 'collections' : mode
   $('#content').innerHTML = html || empty(filtered || q)
   const count = kind ? $$('#content .entry').length : visible.length
@@ -204,8 +284,16 @@ function resetFilters() {
   showFilters(false)
 }
 function switchView(key) {
+  section = 'projects'
   view = key
   resetFilters()
+  render()
+  menu(false)
+  window.scrollTo(0, 0)
+}
+function switchSection(key) {
+  section = key
+  preference('section', key)
   render()
   menu(false)
   window.scrollTo(0, 0)
@@ -475,6 +563,7 @@ document.addEventListener('click', event => {
     case 'home': switchView('all'); break
     case 'status': {
       const chosen = el.dataset.state === $('#state').value ? '' : el.dataset.state
+      section = 'projects'
       view = 'all'
       resetFilters()
       $('#state').value = chosen
@@ -485,7 +574,7 @@ document.addEventListener('click', event => {
       break
     }
     case 'sync': sync(); break
-    case 'grid': case 'list':
+    case 'grid': case 'list': case 'kanban':
       mode = action
       preference('mode', mode)
       render()
@@ -639,7 +728,12 @@ async function start() {
   $('#sidebar').inert = mobile.matches
   $('#toggle').setAttribute('aria-expanded', !mobile.matches)
   theme(preference('theme') === 'light')
-  mode = preference('mode') === 'list' ? 'list' : 'grid'
+  const savedMode = preference('mode')
+  mode = savedMode === 'list' || savedMode === 'kanban' ? savedMode : 'grid'
+  const savedSection = preference('section')
+  if (savedSection && (savedSection === 'projects' || Object.hasOwn(orchSections, savedSection))) {
+    section = savedSection
+  }
   try { snapshot = localStorage.getItem(storageKey) } catch { /* save() warns about unavailable storage. */ }
   if (snapshot) {
     try { projects = readBackup(JSON.parse(snapshot)) }
@@ -657,5 +751,329 @@ async function start() {
   render()
   updateStatus()
   scheduleCatalog()
+  fetchCloudOverview().then(cloud => {
+    if (!cloud) return
+    if (Array.isArray(cloud.ai_providers) && cloud.ai_providers.length) {
+      orchState.providers = cloud.ai_providers.map(p => ({
+        slug: p.slug,
+        name: p.name,
+        model: p.model,
+        status: p.connection_status,
+        enabled: p.enabled,
+        calls_today: p.calls_today,
+        daily_limit: p.daily_call_limit,
+        latency_ms: p.avg_latency_ms,
+        last_error: p.last_error || '',
+        privacy: p.allowed_privacy_levels || ['public', 'personal'],
+        mcp: p.supports_mcp,
+        memory: p.supports_persistent_memory,
+      }))
+    }
+    if (Array.isArray(cloud.ai_agents) && cloud.ai_agents.length) {
+      orchState.agents = cloud.ai_agents.map(a => {
+        const prov = cloud.ai_providers?.find(p => p.id === a.provider_id)
+        return {
+          slot: a.slot_number,
+          code: a.code,
+          name: a.name,
+          role: a.responsibility,
+          provider: prov?.slug || 'gemini',
+          enabled: a.enabled,
+          sync_status: 'available_for_query',
+          requests: 0,
+          pending_events: 0,
+          last_context: null,
+        }
+      })
+    }
+    if (Array.isArray(cloud.notifications) && cloud.notifications.length) {
+      orchState.notifications = cloud.notifications.map(n => ({
+        id: n.id,
+        category: n.category,
+        priority: n.priority,
+        title: n.title,
+        body: n.body,
+        read: Boolean(n.read_at),
+        created_at: n.created_at,
+      }))
+    }
+    saveOrchestratorState(orchState)
+    render()
+  })
 }
 start()
+
+// ===== ZAFIRO ORCHESTRATOR INTERACTIONS =====
+function saveOrch() {
+  saveOrchestratorState(orchState)
+  render()
+}
+
+document.addEventListener('click', event => {
+  const el = event.target.closest('[data-orch]')
+  if (!el) return
+  const act = el.dataset.orch
+  switch (act) {
+    case 'go':
+      switchSection(el.dataset.target)
+      break
+    case 'agenda-mode':
+      agendaMode = el.dataset.mode || 'daily'
+      render()
+      break
+    case 'plan-auto': {
+      const today = new Date().toISOString().slice(0, 10)
+      const rec = buildDailyRecommendation(projects, orchState)
+      if (!rec.openTasks.length) {
+        announce('No hay tareas abiertas para programar.')
+        break
+      }
+      const nextTask = rec.openTasks[0]
+      orchState.calendar_events.push({
+        id: 'ev-' + Date.now(),
+        title: `Bloque IA: ${nextTask.text.slice(0, 60)}`,
+        project: nextTask.project,
+        start: `${today}T15:00`,
+        end: `${today}T16:00`,
+        source: 'ia-planificadora',
+        status: orchState.profile.autonomy_mode === 'autonomo' ? 'confirmed' : 'proposed',
+      })
+      saveOrch()
+      announce('Propuesta de bloque generada por IA Planificadora.')
+      break
+    }
+    case 'new-event':
+      compact('Nuevo bloque en agenda', `<form id="orch-event-form" class="settings-form">
+        <label>Título<input name="title" required placeholder="Ej. Revisar avances Zafiro"></label>
+        <label>Proyecto<input name="project" value="General"></label>
+        <div class="split">
+          <label>Inicio<input name="start" type="datetime-local" required value="${new Date().toISOString().slice(0, 10)}T16:00"></label>
+          <label>Fin<input name="end" type="datetime-local" required value="${new Date().toISOString().slice(0, 10)}T17:00"></label>
+        </div>
+        <button class="btn primary" type="submit">${icon('plus')}Añadir bloque</button>
+      </form>`)
+      break
+    case 'del-event':
+      orchState.calendar_events = orchState.calendar_events.filter(e => e.id !== el.dataset.id)
+      saveOrch()
+      break
+    case 'new-reminder':
+      compact('Nuevo recordatorio', `<form id="orch-rem-form" class="settings-form">
+        <label>Recordatorio<input name="title" required placeholder="Ej. Revisar despliegue el viernes"></label>
+        <label>Fecha y hora<input name="remind_at" type="datetime-local" required value="${new Date().toISOString().slice(0, 10)}T18:00"></label>
+        <button class="btn primary" type="submit">${icon('plus')}Guardar recordatorio</button>
+      </form>`)
+      break
+    case 'toggle-agent': {
+      const a = orchState.agents.find(x => x.slot === Number(el.dataset.slot))
+      if (a) { a.enabled = !a.enabled; saveOrch() }
+      break
+    }
+    case 'sync-agent': {
+      const a = orchState.agents.find(x => x.slot === Number(el.dataset.slot))
+      if (a) {
+        a.sync_status = 'context_retrieved'
+        a.last_context = new Date().toISOString()
+        a.pending_events = 0
+        saveOrch()
+        announce(`Contexto actualizado para ${a.name}.`)
+      }
+      break
+    }
+    case 'test-agent': {
+      const a = orchState.agents.find(x => x.slot === Number(el.dataset.slot))
+      const prov = orchState.providers.find(p => p.slug === a?.provider)
+      announce(prov?.enabled ? `${a.name}: proveedor ${prov.name} listo.` : `${a?.name}: proveedor sin conexión activa (modo determinista activo).`)
+      break
+    }
+    case 'toggle-provider': {
+      const p = orchState.providers.find(x => x.slug === el.dataset.slug)
+      if (p) {
+        p.enabled = !p.enabled
+        p.status = p.enabled ? 'connected' : 'disabled'
+        saveOrch()
+      }
+      break
+    }
+    case 'new-memory':
+      compact('Guardar en memoria central', `<form id="orch-mem-form" class="settings-form">
+        <label>Título<input name="title" required placeholder="Ej. Preferencia de arquitectura"></label>
+        <label>Categoría<select name="category"><option value="personal">Personal</option><option value="project">Proyecto</option><option value="preference">Preferencia</option><option value="technical">Técnica</option></select></label>
+        <label>Privacidad<select name="privacy"><option value="personal">Personal</option><option value="public">Público</option><option value="private">Privado</option><option value="confidential">Confidencial</option></select></label>
+        <label>Contenido<textarea name="content" rows="3" required></textarea></label>
+        <button class="btn primary" type="submit">${icon('save')}Guardar recuerdo</button>
+      </form>`)
+      break
+    case 'del-memory':
+      orchState.memories = orchState.memories.filter(m => m.id !== el.dataset.id)
+      saveOrch()
+      break
+    case 'new-decision':
+      compact('Registrar decisión técnica', `<form id="orch-dec-form" class="settings-form">
+        <label>Título<input name="title" required placeholder="Ej. Usar Supabase Edge Functions"></label>
+        <label>Proyecto<input name="project" value="General"></label>
+        <label>Decisión<textarea name="decision" rows="2" required></textarea></label>
+        <label>Justificación<textarea name="justification" rows="2"></textarea></label>
+        <button class="btn primary" type="submit">${icon('save')}Registrar decisión</button>
+      </form>`)
+      break
+    case 'read-notif': {
+      const n = orchState.notifications.find(x => x.id === el.dataset.id)
+      if (n) { n.read = true; saveOrch() }
+      break
+    }
+    case 'mark-all-read':
+      orchState.notifications.forEach(n => { n.read = true })
+      saveOrch()
+      break
+    case 'new-automation':
+      compact('Nueva automatización', `<form id="orch-auto-form" class="settings-form">
+        <label>Nombre<input name="name" required placeholder="Ej. Alerta de entrega"></label>
+        <label>CUANDO<select name="when"><option value="project.created">Se cree un proyecto en GitHub</option><option value="task.due_soon">Una tarea esté próxima a vencer</option><option value="project.inactive_14d">Un proyecto lleve 14 días inactivo</option></select></label>
+        <label>ENTONCES<input name="then" required placeholder="Ej. Proponer bloque en agenda y notificar"></label>
+        <button class="btn primary" type="submit">${icon('plus')}Crear regla</button>
+      </form>`)
+      break
+    case 'toggle-auto': {
+      const a = orchState.automations.find(x => x.id === el.dataset.id)
+      if (a) { a.enabled = !a.enabled; saveOrch() }
+      break
+    }
+    case 'export-all': {
+      const payload = {
+        format: 'zafiro-orchestrator-backup-v1',
+        exported_at: new Date().toISOString(),
+        projects,
+        orchestrator: orchState,
+      }
+      const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `zafiro-orchestrator-${new Date().toISOString().slice(0, 10)}.json`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1500)
+      announce('Copia completa de Zafiro descargada.')
+      break
+    }
+  }
+})
+
+document.addEventListener('submit', event => {
+  const form = event.target
+  if (form.id === 'orch-settings-form') {
+    event.preventDefault()
+    const fd = new FormData(form)
+    orchState.profile.full_name = String(fd.get('full_name') || orchState.profile.full_name)
+    orchState.profile.timezone = String(fd.get('timezone') || 'America/Lima')
+    orchState.profile.work_start = String(fd.get('work_start') || '08:00')
+    orchState.profile.work_end = String(fd.get('work_end') || '18:00')
+    orchState.profile.autonomy_mode = String(fd.get('autonomy_mode') || 'asistido')
+    saveOrch()
+    announce('Configuración guardada.')
+  } else if (form.id === 'orch-event-form') {
+    event.preventDefault()
+    const fd = new FormData(form)
+    orchState.calendar_events.push({
+      id: 'ev-' + Date.now(),
+      title: String(fd.get('title')),
+      project: String(fd.get('project') || 'General'),
+      start: String(fd.get('start')),
+      end: String(fd.get('end')),
+      source: 'internal',
+      status: 'confirmed',
+    })
+    closeDialog()
+    saveOrch()
+  } else if (form.id === 'orch-rem-form') {
+    event.preventDefault()
+    const fd = new FormData(form)
+    orchState.reminders.push({
+      id: 'rem-' + Date.now(),
+      title: String(fd.get('title')),
+      remind_at: String(fd.get('remind_at')),
+      status: 'pending',
+    })
+    closeDialog()
+    saveOrch()
+  } else if (form.id === 'orch-mem-form') {
+    event.preventDefault()
+    const fd = new FormData(form)
+    orchState.memories.unshift({
+      id: 'mem-' + Date.now(),
+      title: String(fd.get('title')),
+      category: String(fd.get('category')),
+      privacy: String(fd.get('privacy')),
+      content: String(fd.get('content')),
+      agent: 'usuario',
+      updated_at: new Date().toISOString(),
+    })
+    closeDialog()
+    saveOrch()
+  } else if (form.id === 'orch-dec-form') {
+    event.preventDefault()
+    const fd = new FormData(form)
+    orchState.decisions.unshift({
+      id: 'dec-' + Date.now(),
+      title: String(fd.get('title')),
+      project: String(fd.get('project') || 'General'),
+      decision: String(fd.get('decision')),
+      justification: String(fd.get('justification') || ''),
+      status: 'active',
+      agent: 'usuario',
+      decided_at: new Date().toISOString(),
+    })
+    closeDialog()
+    saveOrch()
+  } else if (form.id === 'orch-auto-form') {
+    event.preventDefault()
+    const fd = new FormData(form)
+    orchState.automations.push({
+      id: 'aut-' + Date.now(),
+      name: String(fd.get('name')),
+      when: String(fd.get('when')),
+      then: String(fd.get('then')),
+      enabled: true,
+      runs: 0,
+    })
+    closeDialog()
+    saveOrch()
+  }
+})
+
+// Drag-and-drop rescheduling in Agenda view
+let draggedEventId = null
+document.addEventListener('dragstart', event => {
+  const chip = event.target.closest('[data-drag-event]')
+  if (chip) draggedEventId = chip.dataset.dragEvent
+})
+document.addEventListener('dragover', event => {
+  const row = event.target.closest('[data-drop-hour]')
+  if (row && draggedEventId) {
+    event.preventDefault()
+    row.classList.add('drag-over')
+  }
+})
+document.addEventListener('dragleave', event => {
+  const row = event.target.closest('[data-drop-hour]')
+  if (row) row.classList.remove('drag-over')
+})
+document.addEventListener('drop', event => {
+  const row = event.target.closest('[data-drop-hour]')
+  if (!row || !draggedEventId) return
+  event.preventDefault()
+  row.classList.remove('drag-over')
+  const ev = orchState.calendar_events.find(x => x.id === draggedEventId)
+  draggedEventId = null
+  if (!ev) return
+  const newHour = row.dataset.dropHour.slice(0, 2)
+  const durationMs = Math.max(30 * 60000, Date.parse(ev.end) - Date.parse(ev.start))
+  const datePart = ev.start.slice(0, 10)
+  const newStart = `${datePart}T${newHour}:00`
+  const newEndDate = new Date(Date.parse(newStart) + durationMs)
+  const hh = String(newEndDate.getHours()).padStart(2, '0')
+  const mm = String(newEndDate.getMinutes()).padStart(2, '0')
+  ev.start = newStart
+  ev.end = `${datePart}T${hh}:${mm}`
+  saveOrch()
+  announce(`Bloque «${ev.title}» reprogramado a las ${newHour}:00.`)
+})
