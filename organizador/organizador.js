@@ -1,3 +1,4 @@
+import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=7'
 import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=6'
 import { owner, states, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js'
 
@@ -33,6 +34,7 @@ const dialog = $('#dialog')
 const search = $('#search')
 const orchSections = {
   dashboard: ['Inicio', 'home', 'Tu día en Zafiro.'],
+  connections: ['Conexiones', 'connections', 'WhatsApp, acceso móvil y asistentes de IA.'],
   agenda: ['Agenda', 'calendar', 'Explora tus actividades, compromisos y fechas de entrega.'],
   todo: ['Mis tareas', 'square-check-big', 'Tus pendientes personales y de proyectos, compartidos por MCP.'],
   memory: ['Memoria', 'brain', 'Lo que has guardado, decidido y aprendido.'],
@@ -72,6 +74,7 @@ const esc = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const marks = {
+ connections:'M9 15l6-6M8 8l2-2a5 5 0 0 1 8 8l-2 2M16 16l-2 2a5 5 0 0 1-8-8l2-2',
  home:'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z',
  person:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2',
  calendar:'M4 5h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM3 10h18M8 3v4m8-4v4m-9 7h1m3 0h1m3 0h1m-9 3h1m3 0h1',
@@ -243,6 +246,7 @@ function renderKanban(visible) {
 }
 function currentContext(){return {projects,state:orchState,agendaMode,esc,icon,age}}
 function render() {
+  accessGate(orchState.loaded_from_cloud)
   document.body.dataset.section=section
   const account=$('#account')
   const logged=orchState.loaded_from_cloud
@@ -270,6 +274,7 @@ function render() {
     document.title = secTitle + ' · Zafiro'
     const ctx = currentContext()
     const viewsMap = {
+      connections,
       dashboard: home,
       who: identity,
       library: cloudProjects,
@@ -282,6 +287,7 @@ function render() {
       settings: renderSettingsView,
     }
     $('#orch-panel').innerHTML = (viewsMap[section] || home)(ctx)
+    if(section==='connections' && logged)mountConnections(announce)
     return
   }
   $('#total').hidden = false
@@ -654,7 +660,7 @@ document.addEventListener('click', event => {
       }
       break
     case 'add': addDialog(); break
-    case 'mcp': menu(false); mcpDialog(); break
+    case 'mcp': menu(false); switchSection('connections'); $('#mcp-link')?.scrollIntoView({block:'center'}); break
     case 'publish':
       if (!linkStatus().conflict || confirm('¿Reemplazar el catálogo de IA con las fichas de este navegador?')) scheduleCatalog(true)
       break
@@ -795,9 +801,8 @@ async function start() {
   render()
   updateStatus()
   scheduleCatalog()
-  if (hasActiveOwnerSession()) {
-    refreshCloud()
-  }
+  if (location.hash==='#whatsapp'||location.hash==='#conexiones') section='connections'
+  await prepareLogin(refreshCloud)
 }
 start()
 
