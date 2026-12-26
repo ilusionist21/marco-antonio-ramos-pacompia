@@ -2,6 +2,26 @@
   max-width: 440px;
 }
 
+.oauth-form .passline input {
+  width: 100%;
+  min-width: 0;
+  padding: 14px 15px;
+  border: 0;
+  outline: none;
+  color: #fff;
+  background: transparent;
+  font-size: 15px;
+}
+
+#toggle-pass {
+  flex: 0 0 auto;
+  padding: 12px 14px;
+  color: #d2d2d8;
+  font-size: 13px;
+  background: none;
+  border: 0;
+}
+
 .oauth-client-card {
   border: 1px solid #2b2b30;
   border-radius: 12px;
@@ -28,13 +48,14 @@
 .oauth-scopes-fieldset {
   border: 1px solid #2b2b30;
   border-radius: 12px;
-  padding: 12px 14px;
-  margin: 14px 0 18px;
+  padding: 14px 16px;
+  margin: 18px 0 20px;
 }
 
 .oauth-scopes-fieldset legend {
-  padding: 0 6px;
+  padding: 0 8px;
   font-size: 13px;
+  line-height: 1.4;
   color: #d3d3d6;
 }
 
