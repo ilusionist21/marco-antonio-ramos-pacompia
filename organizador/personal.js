@@ -1,4 +1,4 @@
-import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS} from './orchestrator-store.js?v=11'
+import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS,AI_UPDATE_TYPE_LABELS,AI_UPDATE_WA_LABELS} from './orchestrator-store.js?v=12'
 import {cover,projectStatus} from './datos.js?v=8'
 const cloudLangClass={Python:'python',HTML:'html',JavaScript:'javascript',CSS:'css',TypeScript:'typescript'}
 const monthName = (day, options) => {
@@ -12,7 +12,7 @@ const glyphs={repo:'folder-git-2',due:'clock-3',task:'square-check-big',done:'ci
 const categories={fact:'Dato',preference:'Preferencia',personal:'Personal',technical:'Técnica',instruction:'Instrucción',project:'Proyecto'}
 const privacyNames={public:'Público',personal:'Personal',private:'Privado',confidential:'Solo yo'}
 const SOURCE_LABELS={manual:'Manual',github:'GitHub',task:'Tarea',decision:'Decisión',memory:'Memoria',external_agent:'Agente externo',watch:'Vigilancia',zafiro:'Zafiro'}
-export const focusState={day:'',filter:'all',search:'',taskFilter:'open',todayOrigin:'all',delegateFilter:'all',projDay:''}
+export const focusState={day:'',filter:'all',search:'',taskFilter:'open',todayOrigin:'all',delegateFilter:'all',projDay:'',aiuAgent:'all',aiuDate:'',aiuProject:'',aiuGroup:true}
 export function moveMonth(value) {
   const [y,m]=focusState.day.split('-').map(Number)
   focusState.day=new Date(Date.UTC(y,m-1+value,1,12)).toISOString().slice(0,10)
@@ -164,6 +164,141 @@ function renderTodayUnified({state:s,esc,icon},today){
   }).join('')}</div>`:`<p class="noitems">Sin registros para este filtro hoy en Zafiro.</p>`}
  </section>`
 }
+function safeHttpHref(raw){
+ try{
+  if(typeof raw!=='string'||!raw.trim())return''
+  const u=new URL(raw.trim())
+  if(u.protocol!=='https:'&&u.protocol!=='http:')return''
+  if(u.username||u.password)return''
+  return u.toString()
+ }catch{return''}
+}
+function aiuAttribution(u){
+ const label=u.declared_agent_name?.trim()||(u.agent_slug==='gpt'?'GPT':(u.agent_slug||'').charAt(0).toUpperCase()+(u.agent_slug||'').slice(1))
+ if(u.source_kind==='owner_manual')return`Anotado por Marco · sobre ${label}`
+ const cRaw=String(u.authenticated_client||'').replace(/^owner:/i,'Marco')
+ const cNorm=cRaw.toLowerCase().replace(/^ia-/,'').replace(/-[a-f0-9]{6}$/,'')
+ const cLabel=cNorm==='chatgpt'?'ChatGPT':cRaw
+ if(cNorm===u.agent_slug||(cNorm==='chatgpt'&&u.agent_slug==='gpt'))return`Recibido de ${label}`
+ return`Recibido por ${cLabel} · agente declarado ${label}`
+}
+function summarizeAiUpdatesUi(rows){
+ const newConvThreads=new Set()
+ let itemized=0,agg=0,replies=0,decisions=0,manual=0
+ const replyThreads=new Set()
+ for(const r of rows){
+  if(r.needs_decision)decisions+=1
+  if(r.source_kind==='owner_manual')manual+=1
+  if(r.update_type==='new_conversation'){
+   if(r.is_aggregate_count)agg+=Number(r.reported_count||1)
+   else{
+    const k=r.thread_ref?`${r.agent_slug}:${r.thread_ref}`:`item:${r.id}`
+    if(!newConvThreads.has(k)){newConvThreads.add(k);itemized+=1}
+   }
+  }else if(r.update_type==='thread_reply'){
+   replies+=r.is_aggregate_count?Number(r.reported_count||1):1
+   replyThreads.add(r.thread_ref?`${r.agent_slug}:${r.thread_ref}`:`item:${r.id}`)
+  }
+ }
+ return{itemized,agg,replies,replyThreads:replyThreads.size,decisions,manual}
+}
+function renderAiUpdatesInbox({state:s,esc,icon}){
+ const tz=s.profile.timezone||'America/Lima'
+ const all=s.ai_updates||[]
+ const prefsBySlug=new Map((s.ai_update_source_prefs||[]).map(p=>[p.agent_slug,p]))
+ const slugSet=new Set(['muse','gpt','dots',...all.map(u=>u.agent_slug)])
+ const fAgent=focusState.aiuAgent||'all'
+ const fDate=focusState.aiuDate||''
+ const fProj=focusState.aiuProject||''
+ const grouped=focusState.aiuGroup!==false
+ const filtered=all.filter(u=>{
+  if(fAgent!=='all'&&u.agent_slug!==fAgent)return false
+  if(fProj&&u.project_id!==fProj)return false
+  if(fDate&&localDateString(new Date(u.occurred_at||u.received_at),tz)!==fDate)return false
+  return true
+ })
+ const stats=summarizeAiUpdatesUi(filtered)
+ const selectedPref=fAgent!=='all'?prefsBySlug.get(fAgent):null
+ const projById=new Map((s.catalog||[]).map(p=>[p.id,p.name]))
+ const delById=new Map((s.delegated_tasks||[]).map(d=>[d.id,d.title]))
+ const displayRows=[]
+ if(grouped){
+  const seenThreads=new Map()
+  for(const u of filtered){
+   if(u.update_type==='thread_reply'&&u.thread_ref){
+    const k=`${u.agent_slug}:${u.thread_ref}`
+    if(seenThreads.has(k)){seenThreads.get(k).replies.push(u);continue}
+    const g={...u,replies:[u]}
+    seenThreads.set(k,g)
+    displayRows.push(g)
+   }else displayRows.push({...u,replies:[]})
+  }
+ }else{
+  for(const u of filtered)displayRows.push({...u,replies:[]})
+ }
+ return `<section class="pane ai-inbox-card" id="novedades-ia">
+  <header>
+    <div>
+      <h2>Novedades de mis IA</h2>
+      <small class="muted">Privadas por defecto. Leer aquí no marca el chat original como leído ni crea tareas automáticamente.</small>
+    </div>
+    <div class="segz origin-seg">
+      <button data-z="aiu-agent" data-id="all" aria-pressed="${fAgent==='all'}">Todas</button>
+      ${[...slugSet].slice(0,6).map(sl=>`<button data-z="aiu-agent" data-id="${esc(sl)}" aria-pressed="${fAgent===sl}">${esc(sl==='gpt'?'GPT':sl.charAt(0).toUpperCase()+sl.slice(1))}</button>`).join('')}
+    </div>
+  </header>
+  <div class="aiu-filters">
+    <label>Fecha<input type="date" id="aiu-date-filter" value="${esc(fDate)}" aria-label="Filtrar novedades por fecha"></label>
+    <label>Proyecto<select id="aiu-project-filter" aria-label="Filtrar novedades por proyecto"><option value="">Todos</option>${(s.catalog||[]).map(p=>`<option value="${esc(p.id)}" ${fProj===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
+    <label class="aiu-check"><input type="checkbox" id="aiu-group-toggle" ${grouped?'checked':''}>Agrupar hilos</label>
+    ${fDate?`<button type="button" class="btn" data-z="aiu-clear-date">Todas las fechas</button>`:`<button type="button" class="btn" data-z="aiu-today">Solo hoy</button>`}
+  </div>
+  ${fAgent!=='all'?`<div class="aiu-prefs">
+    <small>Avisos para <strong>${esc(fAgent==='gpt'?'GPT':fAgent.charAt(0).toUpperCase()+fAgent.slice(1))}</strong>:</small>
+    <button type="button" class="btn" data-orch="aiu-pref" data-agent="${esc(fAgent)}" data-field="muted" data-val="${selectedPref?.muted?'0':'1'}">${selectedPref?.muted?'Quitar silencio':'Silenciar origen'}</button>
+    <button type="button" class="btn" data-orch="aiu-pref" data-agent="${esc(fAgent)}" data-field="whatsapp_enabled" data-val="${selectedPref?.whatsapp_enabled?'0':'1'}">${selectedPref?.whatsapp_enabled?'Desactivar WhatsApp':'Permitir WhatsApp'}</button>
+  </div>`:''}
+  <div class="aiu-kpis">
+    <span><b>${stats.itemized}</b> conversación(es)</span>
+    <span><b>${stats.agg}</b> sin título</span>
+    <span><b>${stats.replies}</b> resp. en <b>${stats.replyThreads}</b> hilo(s)</span>
+    <span><b>${stats.decisions}</b> decisión(es)</span>
+    ${stats.manual?`<span><b>${stats.manual}</b> anotada(s) por Marco</span>`:''}
+  </div>
+  ${displayRows.length?`<div class="mini-list">${displayRows.slice(0,18).map(u=>{
+    const href=safeHttpHref(u.conversation_url)
+    const isGroupedReplies=u.replies&&u.replies.length>1
+    const tLabel=isGroupedReplies?`${u.replies.length} respuestas en hilo`:(u.is_aggregate_count&&u.reported_count?`${AI_UPDATE_TYPE_LABELS[u.update_type]||u.update_type} (${u.reported_count} sin título)`:(AI_UPDATE_TYPE_LABELS[u.update_type]||u.update_type))
+    const waLabel=AI_UPDATE_WA_LABELS[u.whatsapp_status]||u.whatsapp_status
+    const projName=u.project_id?projById.get(u.project_id):''
+    const delName=u.delegation_id?delById.get(u.delegation_id):''
+    const headline=u.title||(u.is_aggregate_count&&u.reported_count?`${u.reported_count} conversación(es) nueva(s) sin títulos compartidos`:tLabel)
+    return `<article class="mini-item aiu-card ${u.owner_read_at?'aiu-read':'aiu-unread'}">
+      <div class="growz">
+        <div class="item-top">
+          <span class="p-badge ${u.needs_decision?'p-state-error':u.owner_read_at?'p-state-done':'p-state-review'}"><i class="dot"></i>${esc(u.needs_decision?'Decisión pendiente':tLabel)}</span>
+          <span class="pill-agent">${esc(aiuAttribution(u))}</span>
+          ${projName?`<small>${esc(projName)}</small>`:''}
+          ${delName?`<small>Encargo: ${esc(delName)}</small>`:''}
+        </div>
+        <strong>${esc(headline)}</strong>
+        ${u.summary?`<p class="muted prose">${esc(u.summary)}</p>`:''}
+        ${isGroupedReplies?`<small>Hilo: ${esc(u.thread_ref)} · ${u.replies.length} mensajes recibidos</small>`:''}
+        <div class="aiu-status-row">
+          <small>Recibido: ${esc(formatLocalDateTime(u.received_at,tz))}</small>
+          <small>Panel: ${u.owner_read_at?'Leído en Zafiro':'Sin leer'}</small>
+          <small>${esc(waLabel)}</small>
+        </div>
+      </div>
+      <div class="delegation-actions">
+        ${href?`<a class="btn" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Abrir conversación ${icon('arrow-up-right')}</a>`:''}
+        ${!u.owner_read_at?`<button type="button" class="btn" data-orch="aiu-read" data-id="${esc(u.id)}">Marcar leído</button>`:''}
+        ${u.linked_task_id?`<span class="p-badge p-state-active"><i class="dot"></i>Tarea creada</span>`:`<button type="button" class="btn" data-orch="aiu-create-task" data-id="${esc(u.id)}">Crear tarea</button>`}
+      </div>
+    </article>`
+  }).join('')}</div>`:`<p class="noitems">No he recibido novedades con este filtro. Recuerda que Zafiro solo muestra lo que los agentes autorizados o tú le comuniquen.</p>`}
+ </section>`
+}
 export function home(ctx){
  const {state:s,esc,icon}=ctx
  const now=new Date(),tz=s.profile.timezone,day=localDateString(now,tz)
@@ -178,6 +313,7 @@ export function home(ctx){
    <p>${s.loaded_from_cloud?(open.length===1?'Tienes una tarea pendiente':open.length?'Tienes '+open.length+' tareas pendientes':'Estás al día con tus tareas')+' y '+s.memories.length+' '+(s.memories.length===1?'recuerdo guardado.':'recuerdos guardados.'):'Tu agenda, tus proyectos y tu memoria en un solo lugar.'}</p>
    <div class="quickz"><button data-z="new-task" class="btn primary">${icon('plus')} Nueva tarea</button><button data-orch="new-memory" class="btn">${icon('brain')} Guardar recuerdo</button><button data-orch="log-progress" class="btn">${icon('activity')} Registrar avance</button></div>
  </section>
+ ${s.loaded_from_cloud?renderAiUpdatesInbox(ctx):''}
  ${s.loaded_from_cloud?renderTodayUnified(ctx,day):''}
  ${s.loaded_from_cloud?renderDelegationsCard(ctx):''}
  ${picker(ctx)}
@@ -243,6 +379,9 @@ export function wirePersonal({context,render,compact,closeDialog,mutateCloud,ann
   if(z==='task-filter'){focusState.taskFilter=id;return render()}
   if(z==='today-origin'){focusState.todayOrigin=id;return render()}
   if(z==='del-filter'){focusState.delegateFilter=id;return render()}
+  if(z==='aiu-agent'){focusState.aiuAgent=id;return render()}
+  if(z==='aiu-today'){focusState.aiuDate=today;return render()}
+  if(z==='aiu-clear-date'){focusState.aiuDate='';return render()}
   if(z==='proj-day-today'){focusState.projDay=today;return render()}
   if(z==='detail'){
    const e=entries(ctx).filter(e=>e.day<=focusState.day&&e.end>=focusState.day)[Number(index)]

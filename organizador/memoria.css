@@ -368,3 +368,22 @@ progress.progress-track::-webkit-progress-value{background:var(--text)}
 .proactive-num{width:90px}
 .proactive-days{width:76px}
 @media(max-width:600px){.today-unified>header,.delegations-card>header,.proj-today>header{flex-direction:column;align-items:stretch}.origin-seg{display:flex;flex-wrap:wrap;width:100%;max-width:100%}.delegation-actions{width:100%}.watch-form .split{grid-template-columns:1fr}}
+.ai-inbox-card{margin:0 0 18px;overflow:hidden;min-width:0;max-width:100%}
+.ai-inbox-card>header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-start;margin-bottom:12px}
+.ai-inbox-card>header h2{margin:0 0 2px;font-size:1.1rem}
+.aiu-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:0 0 12px}
+.aiu-filters label{display:flex;flex-direction:column;gap:4px;font-size:.78rem;color:var(--muted)}
+.aiu-filters input[type=date],.aiu-filters select{min-height:36px;padding:6px 10px;border:1px solid var(--border);border-radius:10px;background:var(--control);color:var(--text)}
+.aiu-filters .aiu-check{flex-direction:row;align-items:center;gap:6px;min-height:36px;color:var(--text);cursor:pointer}
+.aiu-prefs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;margin:0 0 10px;border:1px dashed var(--border);border-radius:10px;background:var(--control)}
+.aiu-kpis{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.aiu-kpis span{padding:5px 10px;border:1px solid var(--border);border-radius:999px;font-size:.78rem;background:var(--control);white-space:nowrap}
+.aiu-card{display:flex;flex-direction:column;align-items:stretch;gap:10px;min-width:0;max-width:100%}
+.aiu-card>.growz{width:100%;min-width:0}
+.aiu-card .item-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0;margin-bottom:4px}
+.aiu-card .pill-agent{text-transform:none;white-space:normal;flex:0 1 auto;max-width:100%;overflow-wrap:anywhere}
+.aiu-card strong,.aiu-card p,.aiu-card small{overflow-wrap:anywhere}
+.aiu-card.aiu-unread{border-color:rgba(225,29,72,.38)}
+.aiu-status-row{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:.76rem;color:var(--muted)}
+.aiu-card .delegation-actions{width:100%;justify-content:flex-start}
+@media(max-width:600px){.ai-inbox-card>header{flex-direction:column;align-items:stretch}.aiu-filters{flex-direction:column;align-items:stretch}.aiu-filters input[type=date],.aiu-filters select{width:100%}.aiu-kpis span{white-space:normal}.aiu-card .delegation-actions .btn{flex:1 1 auto;justify-content:center}}

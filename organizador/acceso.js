@@ -1,9 +1,10 @@
-import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=11'
+import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=12'
 import { confirmAction } from './avisos.js?v=2'
 export const mcpUrl='https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/proyectos-mcp'
 const reportsApiUrl='https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/orchestrator-api/agents/reports'
+const updatesApiUrl='https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/orchestrator-api/agents/updates'
 const api=mcpUrl.replace('proyectos-mcp','zafiro-acceso')
-const AGENT_BASE_PROMPT='Cuando Marco te encargue una tarea, regístrala en Zafiro al empezar, aunque la hayas recibido en este chat. Conserva la referencia que te devuelva. Informa con esa misma referencia cuando avances, te bloquees, necesites una decisión o termines. Resume lo que hiciste, lo que falta y el enlace al resultado si existe. Si Zafiro no confirma la recepción, conserva el mismo identificador de informe para el reintento y di que está pendiente. No afirmes que informaste sin acuse. No envíes conversaciones, contraseñas ni información ajena al encargo.'
+const AGENT_BASE_PROMPT='Cuando Marco te encargue una tarea, regístrala en Zafiro al empezar, aunque la hayas recibido en este chat. Conserva la referencia que te devuelva. Informa con esa misma referencia cuando avances, te bloquees, necesites una decisión o termines. Resume lo que hiciste, lo que falta y el enlace al resultado si existe. Si Zafiro no confirma la recepción, conserva el mismo identificador de informe para el reintento y di que está pendiente. No afirmes que informaste sin acuse. No envíes conversaciones, contraseñas ni información ajena al encargo.\n\nCuando tengas una conversación nueva, una respuesta relevante, un resultado o una decisión pendiente que Marco haya autorizado comunicar, informa a Zafiro por la herramienta de novedades. Identifica el hilo si dispones de una referencia segura. Incluye únicamente los datos que puedas verificar y compartir. Si ya informaste de ese hecho, reutiliza la misma referencia. Confirma que Zafiro lo recibió solo cuando tengas su acuse. Si no puedes trabajar en segundo plano, explica esa limitación.'
 const $=id=>document.getElementById(id)
 let timer,expiration,ticketTime
 export function accessGate(open){
@@ -87,13 +88,15 @@ export function connections(){
  <label><input type="checkbox" name="scope" value="agents.read"> Ver estado de agentes</label>
  <label><input type="checkbox" name="scope" value="automations.read"> Consultar vigilancias web</label>
  <label><input type="checkbox" name="scope" value="delegations.report"> Informar encargos propios (mínimo privilegio)</label>
+ <label><input type="checkbox" name="scope" value="updates.report"> Informar novedades de conversaciones (privadas por defecto)</label>
  <button class="btn" type="submit">Crear clave MCP</button></form>
  <div id="clientResult" hidden><p>Copia la clave ahora. Solo se muestra una vez.</p><div class="linkrow"><code id="newToken" class="mcpurl"></code><button class="btn" id="copyToken">Copiar clave</button><button class="btn" id="hideToken">Ocultar</button></div></div>
  <p id="clientNotice" role="status"></p><div id="clientList"></div>
  </section>
- <section class="pane mcp-pane" id="external-agents-bridge"><div class="entry-flag"><b></b> Puente externo · Dots y Muse</div><h2>Agentes externos (reporte de encargos)</h2>
- <p>Usa una clave mínima exclusiva (<code>delegations.report</code>): permite que Dots o Muse registren y actualicen sus propios encargos sin leer tu catálogo privado, agenda ni memoria.</p>
- <div class="linkrow"><code class="mcpurl" id="reportsEndpoint">${reportsApiUrl}</code><button class="btn" id="copyReportsUrl">Copiar URL API</button></div>
+ <section class="pane mcp-pane" id="external-agents-bridge"><div class="entry-flag"><b></b> Puente externo · Dots, Muse y GPT</div><h2>Agentes externos (encargos y novedades)</h2>
+ <p>Usa una clave mínima exclusiva (<code>delegations.report</code>, <code>updates.report</code>): permite registrar encargos y novedades de conversaciones sin leer tu catálogo privado, agenda ni memoria.</p>
+ <div class="linkrow"><code class="mcpurl" id="reportsEndpoint">${reportsApiUrl}</code><button class="btn" id="copyReportsUrl">Copiar URL encargos</button></div>
+ <div class="linkrow"><code class="mcpurl" id="updatesEndpoint">${updatesApiUrl}</code><button class="btn" id="copyUpdatesUrl">Copiar URL novedades</button></div>
  <div class="bridge-grid" id="externalAgentCards">
    <article class="sub-card">
      <div class="card-head"><strong>Dots (OpenAI)</strong><span class="p-badge p-state-unknown" data-agent-badge="dots"><i class="dot"></i>Sin vincular</span></div>
@@ -165,8 +168,8 @@ export function mountConnections(announce){
    }catch(e){clock.textContent=e.message}
    finally{issue.disabled=false}
  }
- function copy(id){return async()=>{try{await navigator.clipboard.writeText($(id).textContent);announce(id==='endpoint'?'Enlace MCP copiado':id==='reportsEndpoint'?'URL API copiada':id==='agentBasePrompt'?'Instrucción copiada':'Clave copiada','success')}catch{announce('Selecciona y copia el texto manualmente.','warning')}}}
- $('copyUrl').onclick=copy('endpoint');$('copyToken').onclick=copy('newToken');$('copyReportsUrl').onclick=copy('reportsEndpoint');$('copyAgentPrompt').onclick=copy('agentBasePrompt')
+ function copy(id){return async()=>{try{await navigator.clipboard.writeText($(id).textContent);announce(id==='endpoint'?'Enlace MCP copiado':id==='reportsEndpoint'?'URL de encargos copiada':id==='updatesEndpoint'?'URL de novedades copiada':id==='agentBasePrompt'?'Instrucción copiada':'Clave copiada','success')}catch{announce('Selecciona y copia el texto manualmente.','warning')}}}
+ $('copyUrl').onclick=copy('endpoint');$('copyToken').onclick=copy('newToken');$('copyReportsUrl').onclick=copy('reportsEndpoint');$('copyUpdatesUrl').onclick=copy('updatesEndpoint');$('copyAgentPrompt').onclick=copy('agentBasePrompt')
  $('hideToken').onclick=()=>{$('newToken').textContent='';$('clientResult').hidden=true}
  document.querySelectorAll('[data-issue-agent]').forEach(btn=>{
    btn.onclick=async()=>{
@@ -177,7 +180,7 @@ export function mountConnections(announce){
        if(!visible())return
        $('newToken').textContent=r.bearer;$('clientResult').hidden=false
        $('clientResult').scrollIntoView({block:'center'})
-       notice.textContent=`Clave mínima creada para ${agent} (solo delegations.report). Cópiala ahora.`
+       notice.textContent=`Clave mínima creada para ${agent} (delegations.report y updates.report). Cópiala ahora.`
        await list()
      }catch(e){notice.textContent=e.message;announce(e.message,'error')}
      finally{btn.disabled=false}
@@ -190,7 +193,7 @@ export function mountConnections(announce){
      const badge=document.querySelector(`[data-agent-badge="${target}"]`)
      if(!badge)continue
      const matches=items.filter(it=>String(it.client_name).startsWith(target+'-'))
-     const reported=matches.some(it=>Number(it.reports_count||0)>0)
+     const reported=matches.some(it=>Number(it.reports_count||0)>0 || Number(it.updates_count||0)>0)
      if(reported){badge.className='p-badge p-state-done';badge.innerHTML='<i class="dot"></i>Primer informe recibido'}
      else if(matches.length>0){badge.className='p-badge p-state-review';badge.innerHTML='<i class="dot"></i>Conectado (sin informes)'}
      else{badge.className='p-badge p-state-unknown';badge.innerHTML='<i class="dot"></i>Sin vincular'}
@@ -206,9 +209,10 @@ export function mountConnections(announce){
      const sync=syncNames[item.sync_status]||item.sync_status||'Sin registro'
      const channel=item.supports_direct_push?'Recibe avisos automáticos':'Consulta al abrir sesión'
      const pending=Number(item.pending_events_count||0)
-     const repTxt=Number(item.reports_count||0)>0?` · Informes recibidos: ${item.reports_count}`:''
+     const repTxt=Number(item.reports_count||0)>0?` · Encargos: ${item.reports_count}`:''
+     const updTxt=Number(item.updates_count||0)>0?` · Novedades: ${item.updates_count}`:''
      const scopes=Array.isArray(item.scopes)?item.scopes.join(', '):''
-     meta.textContent=`${channel} · Última consulta: ${used} · Confirmado: #${ackSeq} · ${sync} · Pendientes: ${pending}${repTxt} · Permisos: ${scopes}`
+     meta.textContent=`${channel} · Última consulta: ${used} · Confirmado: #${ackSeq} · ${sync} · Pendientes: ${pending}${repTxt}${updTxt} · Permisos: ${scopes}`
      meta.style.display='block';meta.style.opacity='0.78'
      info.append(title,meta);row.append(info)
      if(item.revocable){

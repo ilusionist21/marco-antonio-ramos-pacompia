@@ -1,5 +1,5 @@
-import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=12'
-import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=10'
+import { accessGate, connections, mountConnections, prepareLogin, mcpUrl } from './acceso.js?v=13'
+import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=11'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
 import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
 
@@ -20,14 +20,14 @@ import {
   loginOwnerSession,
   logoutOwnerSession,
   savePendingOps,
-} from './orchestrator-store.js?v=11'
+} from './orchestrator-store.js?v=12'
 import {
   renderAgendaView,
   renderAICenterView,
   renderNotificationsView,
   renderAutomationsView,
   renderSettingsView,
-} from './control-views.js?v=12'
+} from './control-views.js?v=13'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
@@ -856,6 +856,15 @@ document.addEventListener('change', event => {
   } else if (el.id === 'proj-day-picker') {
     focusState.projDay = el.value
     render()
+  } else if (el.id === 'aiu-date-filter') {
+    focusState.aiuDate = el.value
+    render()
+  } else if (el.id === 'aiu-project-filter') {
+    focusState.aiuProject = el.value
+    render()
+  } else if (el.id === 'aiu-group-toggle') {
+    focusState.aiuGroup = el.checked
+    render()
   } else if (el.matches('#filter-fields select, #sort')) render()
 })
 dialog.addEventListener('submit', event => {
@@ -1353,6 +1362,37 @@ document.addEventListener('click', async event => {
         body: { id: el.dataset.id, reviewed: el.dataset.reviewed === '1' },
         summary: 'Marcar encargo revisado',
         successMsg: 'Encargo marcado como revisado por ti.',
+      })
+      break
+    }
+    case 'aiu-read': {
+      await mutateCloud('/agents/updates/read', {
+        method: 'POST',
+        body: { id: el.dataset.id, read: true },
+        summary: 'Marcar novedad leída',
+        successMsg: 'Marcada como leída en Zafiro (no cambia el chat original).',
+      })
+      break
+    }
+    case 'aiu-create-task': {
+      await mutateCloud('/agents/updates/create-task', {
+        method: 'POST',
+        body: { id: el.dataset.id },
+        summary: 'Crear tarea desde novedad',
+        successMsg: 'Tarea creada y vinculada a la novedad.',
+      })
+      break
+    }
+    case 'aiu-pref': {
+      const field = el.dataset.field
+      const val = el.dataset.val === '1'
+      await mutateCloud('/agents/updates/source-prefs', {
+        method: 'PATCH',
+        body: { agent_slug: el.dataset.agent, [field]: val },
+        summary: 'Preferencia de avisos IA',
+        successMsg: field === 'muted'
+          ? (val ? 'Origen silenciado (se siguen guardando las novedades).' : 'Silencio desactivado para este origen.')
+          : (val ? 'Avisos por WhatsApp habilitados para este origen.' : 'Avisos por WhatsApp desactivados para este origen.'),
       })
       break
     }

@@ -59,6 +59,25 @@ export const WATCH_STATUS_LABELS = {
   needs_intervention: 'Requiere intervención',
 }
 
+export const AI_UPDATE_TYPE_LABELS = {
+  new_conversation: 'Conversación nueva',
+  thread_reply: 'Respuesta en hilo',
+  result_available: 'Resultado disponible',
+  decision_needed: 'Decisión pendiente',
+  general_notice: 'Aviso general',
+}
+
+export const AI_UPDATE_WA_LABELS = {
+  not_requested: 'Sin aviso por WhatsApp',
+  pending: 'WhatsApp pendiente',
+  sent: 'Enviado por WhatsApp',
+  delivered: 'Entregado por WhatsApp',
+  skipped_muted: 'Origen silenciado',
+  skipped_privacy: 'Omitido por privacidad',
+  skipped_owner_source: 'Anotado por Marco',
+  failed: 'Error de envío WhatsApp',
+}
+
 /**
  * Neutral, unauthenticated initial state: NO private repo names, NO emails,
  * NO sample appointments, and NO hardcoded «Conectado» statuses.
@@ -124,6 +143,9 @@ export function defaultOrchestratorState() {
     web_watches: [],
     web_watch_results: [],
     web_watch_runs: [],
+    ai_updates: [],
+    ai_updates_summary: null,
+    ai_update_source_prefs: [],
     pending_ops: [],
   }
 }
@@ -484,6 +506,9 @@ export function applyCloudOverview(cloud, pendingOps = []) {
     web_watches: cloud.web_watches || [],
     web_watch_results: cloud.web_watch_results || [],
     web_watch_runs: cloud.web_watch_runs || [],
+    ai_updates: cloud.ai_updates || [],
+    ai_updates_summary: cloud.ai_updates_summary || null,
+    ai_update_source_prefs: cloud.ai_update_source_prefs || [],
     pending_ops: pendingOps,
   }
 }

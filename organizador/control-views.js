@@ -1,4 +1,4 @@
-import {calendar} from './personal.js?v=10'
+import {calendar} from './personal.js?v=11'
 import {
   DEFAULT_TIMEZONE,
   INTEGRATION_STATUS_LABELS,
@@ -15,7 +15,7 @@ import {
   getEventBounds,
   getOwnerSession,
   localDateString,
-} from './orchestrator-store.js?v=11'
+} from './orchestrator-store.js?v=12'
 
 function renderAuthBanner(state, esc, icon) {
   const sess = getOwnerSession()
