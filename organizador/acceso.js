@@ -1,6 +1,7 @@
 import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=14'
 import { confirmAction } from './avisos.js?v=2'
 export const mcpUrl='https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/proyectos-mcp'
+const museMcpUrl='https://zafiro-mcp-oauth.cloudflare-oauth-proxy.workers.dev/proyectos-mcp'
 const reportsApiUrl='https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/orchestrator-api/agents/reports'
 const updatesApiUrl='https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/orchestrator-api/agents/updates'
 const api=mcpUrl.replace('proyectos-mcp','zafiro-acceso')
@@ -107,8 +108,8 @@ export function connections(){
    <article class="sub-card">
      <div class="card-head"><strong>Muse</strong><span class="p-badge p-state-review" data-agent-badge="muse"><i class="dot"></i>Enlace disponible</span></div>
      <p class="muted prose">Pega únicamente este enlace MCP en Muse y autoriza el acceso en pantalla una vez si el cliente admite autorización interactiva. El estado distingue enlace disponible, autorizado, primer uso y primer informe; nunca presupone lectura automática de otras conversaciones ni vinculación real por el nombre de la conexión.</p>
-     <div class="linkrow"><code class="mcpurl" id="museMcpEndpoint">${mcpUrl}</code><button type="button" class="btn primary" id="copyMuseMcp">Copiar enlace MCP</button></div>
-     <small class="muted" id="museStatusNote">Pendiente de verificar desde el producto Muse real.</small>
+     <div class="linkrow"><code class="mcpurl" id="museMcpEndpoint">${museMcpUrl}</code><button type="button" class="btn primary" id="copyMuseMcp">Copiar enlace MCP</button></div>
+     <small class="muted" id="museStatusNote">Enlace preparado (mismo origen OAuth). Pendiente de autorización real en Muse.</small>
    </article>
  </div>
  <div class="prompt-box">
@@ -214,7 +215,7 @@ export function mountConnections(announce){
      }
      else if(target==='muse'){
        badge.className='p-badge p-state-review';badge.innerHTML='<i class="dot"></i>Enlace disponible'
-       if(museNote)museNote.textContent='Pendiente de verificar desde el producto Muse real.'
+       if(museNote)museNote.textContent='Enlace preparado (mismo origen OAuth). Pendiente de autorización real en Muse.'
      }
      else if(canReport){badge.className='p-badge p-state-review';badge.innerHTML='<i class="dot"></i>Clave de informe creada (sin informes)'}
      else if(matches.length>0){badge.className='p-badge p-state-unknown';badge.innerHTML='<i class="dot"></i>Sin permiso de informe'}
