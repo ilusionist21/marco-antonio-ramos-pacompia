@@ -4,8 +4,8 @@ const SESSION_KEY = 'marco:organizador:proyectos:v1:owner-session:v1'
 
 const SCOPE_LABELS = {
   'delegations.report': ['Informar encargos propios', 'Mínimo recomendado para informar'],
-  'updates.report': ['Informar novedades de conversaciones (privadas por defecto, sin lectura privada)', 'Mínimo recomendado para informar'],
-  'projects.read': ['Leer proyectos públicos y sus descripciones', 'Catálogo público'],
+  'updates.report': ['Informar de conversaciones nuevas', 'Solo avisos y resúmenes autorizados'],
+  'projects.read': ['Leer proyectos públicos (catálogo, descripciones, estado y actividad)', 'Catálogo público — opcional'],
   'projects.private.read': ['Leer proyectos privados', 'Acceso ampliado — no preseleccionado'],
   'tasks.read': ['Leer tareas', 'Acceso ampliado — no preseleccionado'],
   'tasks.write': ['Crear y completar tareas', 'Acceso ampliado — no preseleccionado'],
@@ -73,8 +73,7 @@ function renderScopes(requested) {
   const box = $('scopes-box')
   const note = $('scope-note')
   box.replaceChildren()
-  const baseList = Array.isArray(requested) && requested.length > 0 ? requested : [...RECOMMENDED]
-  const ordered = [...new Set(baseList)].filter(s => Object.hasOwn(SCOPE_LABELS, s))
+  const ordered = [...new Set(requested ?? [])].filter(s => Object.hasOwn(SCOPE_LABELS, s))
   for (const sc of ordered) {
     const [title, tag] = SCOPE_LABELS[sc]
     const label = document.createElement('label')
@@ -96,18 +95,10 @@ function renderScopes(requested) {
     label.append(cb, textWrap)
     box.append(label)
   }
-  const hasCatalog = ordered.includes('projects.read')
-  const hasExpanded = ordered.some(s => !RECOMMENDED.has(s) && s !== 'projects.read')
-  if (note) {
-    if (hasExpanded || hasCatalog) {
-      note.textContent = hasExpanded
-        ? 'Hay permisos ampliados solicitados. Vienen desmarcados: actívalos solo si deseas conceder lectura o escritura adicional.'
-        : 'La opción «Leer proyectos públicos» viene desmarcada. Si la activas, esta conexión podrá listar tus repositorios públicos y sus descripciones.'
-      note.hidden = false
-    } else {
-      note.hidden = true
-    }
-  }
+  note.textContent = ordered.includes('projects.read')
+    ? 'Marca «Leer proyectos públicos» para consultar las descripciones y los estados que guardaste en Zafiro. El catálogo público de GitHub ya se puede explorar sin iniciar sesión.'
+    : 'Esta aplicación solo podrá usar los permisos que marques. Puedes revocarlos en Conexiones.'
+  note.hidden = false
 }
 
 async function init() {

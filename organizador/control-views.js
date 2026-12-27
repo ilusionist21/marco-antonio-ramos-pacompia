@@ -15,7 +15,7 @@ import {
   getEventBounds,
   getOwnerSession,
   localDateString,
-} from './orchestrator-store.js?v=14'
+} from './orchestrator-store.js?v=15'
 
 function renderAuthBanner(state, esc, icon) {
   const sess = getOwnerSession()

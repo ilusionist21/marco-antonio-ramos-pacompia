@@ -149,6 +149,7 @@ export function defaultOrchestratorState() {
     ai_updates: [],
     ai_updates_summary: null,
     ai_update_source_prefs: [],
+    connected_clients: [],
     pending_ops: [],
   }
 }
@@ -513,6 +514,7 @@ export function applyCloudOverview(cloud, pendingOps = []) {
     ai_updates: cloud.ai_updates || [],
     ai_updates_summary: cloud.ai_updates_summary || null,
     ai_update_source_prefs: cloud.ai_update_source_prefs || [],
+    connected_clients: cloud.connected_clients || [],
     pending_ops: pendingOps,
   }
 }

@@ -1,4 +1,4 @@
-import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS,AI_UPDATE_TYPE_LABELS,AI_UPDATE_WA_LABELS} from './orchestrator-store.js?v=14'
+import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS,AI_UPDATE_TYPE_LABELS,AI_UPDATE_WA_LABELS} from './orchestrator-store.js?v=15'
 import {cover,projectStatus} from './datos.js?v=8'
 const cloudLangClass={Python:'python',HTML:'html',JavaScript:'javascript',CSS:'css',TypeScript:'typescript'}
 const monthName = (day, options) => {
@@ -95,16 +95,40 @@ function delegationBadgeCls(d){
  if(d.status==='cancelada')return'p-state-archived'
  return'p-state-paused'
 }
+const INTERNAL_CLIENTS=new Set(['whatsapp','panel','sync-actions'])
+function canonicalAgentSlug(raw){
+ const s=String(raw||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/^owner:/,'').replace(/^ia-/,'').replace(/-[a-f0-9]{6}$/,'').replace(/[^a-z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48)
+ return s==='chatgpt'?'gpt':s
+}
+function displayAgentName(slug){
+ if(!slug)return'Asistente'
+ if(slug==='gpt')return'GPT'
+ if(slug==='codex')return'Codex'
+ return slug.charAt(0).toUpperCase()+slug.slice(1)
+}
 function renderDelegationsCard({state:s,esc,icon},filterProjectId=null){
  const base=(s.delegated_tasks||[]).filter(d=>!filterProjectId||d.project_id===filterProjectId)
  const f=filterProjectId?'all':(focusState.delegateFilter||'all')
- const list=base.filter(d=>f==='all'||d.agent_slug===f)
+ const slugSet=new Set()
+ for(const c of s.connected_clients||[]){
+  if(INTERNAL_CLIENTS.has(String(c.client_name)))continue
+  const sc=Array.isArray(c.scopes)?c.scopes:[]
+  if(sc.includes('delegations.report')||sc.includes('projects.read')||sc.includes('tasks.write')){
+   const k=canonicalAgentSlug(c.client_name)
+   if(k)slugSet.add(k)
+  }
+ }
+ for(const d of base){
+  const k=canonicalAgentSlug(d.agent_slug)
+  if(k)slugSet.add(k)
+ }
+ const list=base.filter(d=>f==='all'||canonicalAgentSlug(d.agent_slug)===f)
  const tz=s.profile.timezone||'America/Lima'
- const agentChips=[['all','Todos'],['dots','Dots'],['muse','Muse']]
+ const agentChips=[['all','Todos'],...[...slugSet].sort().map(k=>[k,displayAgentName(k)])]
  return `<section class="pane delegations-card">
   <header>
-    <div><h2>Encargos a agentes</h2><small class="muted">Dots, Muse y otros agentes reportan aquí sin copiar conversaciones.</small></div>
-    ${!filterProjectId?`<div class="segz">${agentChips.map(([k,l])=>`<button data-z="del-filter" data-id="${k}" aria-pressed="${f===k}">${l}</button>`).join('')}</div>`:''}
+    <div><h2>Encargos a agentes</h2><small class="muted">Los agentes conectados reportan aquí sus encargos sin copiar conversaciones.</small></div>
+    ${!filterProjectId?`<div class="segz origin-seg">${agentChips.map(([k,l])=>`<button data-z="del-filter" data-id="${esc(k)}" aria-pressed="${f===k}">${esc(l)}</button>`).join('')}</div>`:''}
   </header>
   ${list.length?`<div class="mini-list">${list.slice(0,12).map(d=>{
     const stLabel=d.owner_reviewed?'Revisado por Marco':(DELEGATION_STATUS_LABELS[d.status]||d.status)
@@ -124,7 +148,7 @@ function renderDelegationsCard({state:s,esc,icon},filterProjectId=null){
         ${d.status==='entregada'&&!d.owner_reviewed?`<button class="btn primary" data-orch="delegate-review" data-id="${esc(d.id)}" data-reviewed="1">Marcar revisado</button>`:''}
       </div>
     </div>`
-  }).join('')}</div>`:`<p class="noitems">${s.loaded_from_cloud?'Aún no hay encargos reportados por agentes externos. Vincula Dots o Muse desde Conexiones.':'Inicia sesión para ver tus encargos a agentes.'}</p>`}
+  }).join('')}</div>`:`<p class="noitems">${s.loaded_from_cloud?(f!=='all'?`Sin encargos reportados aún por ${esc(displayAgentName(f))}.`:'Aún no hay encargos reportados por agentes externos. Conecta una IA desde Conexiones con el enlace MCP.'):'Inicia sesión para ver tus encargos a agentes.'}</p>`}
  </section>`
 }
 function renderTodayUnified({state:s,esc,icon},today){
@@ -206,13 +230,26 @@ function renderAiUpdatesInbox({state:s,esc,icon}){
  const tz=s.profile.timezone||'America/Lima'
  const all=s.ai_updates||[]
  const prefsBySlug=new Map((s.ai_update_source_prefs||[]).map(p=>[p.agent_slug,p]))
- const slugSet=new Set(['muse','gpt','dots',...all.map(u=>u.agent_slug)])
+ const slugSet=new Set()
+ for(const c of s.connected_clients||[]){
+  if(INTERNAL_CLIENTS.has(String(c.client_name)))continue
+  const k=canonicalAgentSlug(c.client_name)
+  if(k)slugSet.add(k)
+ }
+ for(const u of all){
+  const k=canonicalAgentSlug(u.agent_slug)
+  if(k)slugSet.add(k)
+ }
+ for(const p of s.ai_update_source_prefs||[]){
+  const k=canonicalAgentSlug(p.agent_slug)
+  if(k)slugSet.add(k)
+ }
  const fAgent=focusState.aiuAgent||'all'
  const fDate=focusState.aiuDate||''
  const fProj=focusState.aiuProject||''
  const grouped=focusState.aiuGroup!==false
  const filtered=all.filter(u=>{
-  if(fAgent!=='all'&&u.agent_slug!==fAgent)return false
+  if(fAgent!=='all'&&canonicalAgentSlug(u.agent_slug)!==fAgent)return false
   if(fProj&&u.project_id!==fProj)return false
   if(fDate&&localDateString(new Date(u.occurred_at||u.received_at),tz)!==fDate)return false
   return true
@@ -244,7 +281,7 @@ function renderAiUpdatesInbox({state:s,esc,icon}){
     </div>
     <div class="segz origin-seg">
       <button data-z="aiu-agent" data-id="all" aria-pressed="${fAgent==='all'}">Todas</button>
-      ${[...slugSet].slice(0,6).map(sl=>`<button data-z="aiu-agent" data-id="${esc(sl)}" aria-pressed="${fAgent===sl}">${esc(sl==='gpt'?'GPT':sl.charAt(0).toUpperCase()+sl.slice(1))}</button>`).join('')}
+      ${[...slugSet].sort().map(sl=>`<button data-z="aiu-agent" data-id="${esc(sl)}" aria-pressed="${fAgent===sl}">${esc(displayAgentName(sl))}</button>`).join('')}
     </div>
   </header>
   <div class="aiu-filters">
@@ -254,7 +291,7 @@ function renderAiUpdatesInbox({state:s,esc,icon}){
     ${fDate?`<button type="button" class="btn" data-z="aiu-clear-date">Todas las fechas</button>`:`<button type="button" class="btn" data-z="aiu-today">Solo hoy</button>`}
   </div>
   ${fAgent!=='all'?`<div class="aiu-prefs">
-    <small>Avisos para <strong>${esc(fAgent==='gpt'?'GPT':fAgent.charAt(0).toUpperCase()+fAgent.slice(1))}</strong>:</small>
+    <small>Avisos para <strong>${esc(displayAgentName(fAgent))}</strong>:</small>
     <button type="button" class="btn" data-orch="aiu-pref" data-agent="${esc(fAgent)}" data-field="muted" data-val="${selectedPref?.muted?'0':'1'}">${selectedPref?.muted?'Quitar silencio':'Silenciar origen'}</button>
     <button type="button" class="btn" data-orch="aiu-pref" data-agent="${esc(fAgent)}" data-field="whatsapp_enabled" data-val="${selectedPref?.whatsapp_enabled?'0':'1'}">${selectedPref?.whatsapp_enabled?'Desactivar WhatsApp':'Permitir WhatsApp'}</button>
   </div>`:''}
@@ -336,13 +373,13 @@ export function personalTasks(ctx){
 
 const fields=[['areas_of_interest','Intereses'],['technical_skills','Conocimientos'],['habitual_tools','Herramientas'],['goals','Objetivos']]
 export function identity({state:s,icon,esc}){
- if(!s.loaded_from_cloud)return lockCard(icon,'Un perfil para tus asistentes','Abre tu espacio para revisar qué saben de ti ChatGPT y Codex, y actualizar tus objetivos y preferencias.')
+ if(!s.loaded_from_cloud)return lockCard(icon,'Un perfil para tus asistentes','Abre tu espacio para revisar qué saben de ti tus asistentes autorizados y actualizar tus objetivos y preferencias.')
  const p=s.profile
  return `<section class="pane who"><header><img src="../avatar.webp" alt=""><div><h2>${esc(p.full_name)}</h2><span>${esc(p.timezone)} · @${esc(p.github_username)}</span></div><button class="btn" data-z="edit-profile">${icon('pencil')} Editar perfil</button></header>
  <p>${esc(p.bio||'Añade una breve presentación.')}</p></section>
  <div class="zfields">${fields.map(([key,name])=>`<div class="pane"><h2>${name}</h2><div class="chips">${(p[key]||[]).map(v=>`<span>${esc(v)}</span>`).join('')||'Sin especificar'}</div></div>`).join('')}</div>
  <div class="pane"><h2>Cómo trabajo</h2><p class="zbody">${esc(p.working_style||'Sin especificar')}</p></div>
- <div class="pane"><h2>Mi memoria por MCP</h2><p class="zbody">ChatGPT y Codex pueden consultar tu perfil y tu agenda, guardar recuerdos y gestionar tareas cuando se lo pidas. Marca un recuerdo como «Solo yo» para reservarlo al panel.</p><button class="linkz lower" data-action="mcp">Acceso de IA ${icon('arrow-right')}</button></div>`
+ <div class="pane"><h2>Mi memoria por MCP</h2><p class="zbody">Las IA que autorices con el enlace MCP universal pueden consultar tu perfil y catálogo según los permisos que apruebes. Marca un recuerdo como «Solo yo» para reservarlo al panel.</p><button class="linkz lower" data-action="mcp">Acceso de IA ${icon('arrow-right')}</button></div>`
 }
 export function remember({state:s,icon,esc}){
  if(!s.loaded_from_cloud)return lockCard(icon,'Lo que quieres recordar','Accede a tus recuerdos, decisiones y conversaciones compartidas por MCP.')
