@@ -4,7 +4,7 @@ import {
   formatLocalDateTime,
   localDateString,
   mapNotificationCategory,
-} from './orchestrator-store.js?v=19'
+} from './orchestrator-store.js?v=20'
 
 export const notifUiState = {
   view: 'inbox', // 'inbox' | 'archived' | 'trash'
@@ -136,7 +136,7 @@ export function renderNotificationsCenter({ state, esc, icon }) {
           <button class="btn danger" data-notif-act="empty-inbox" ${disabledAttr}>${icon('trash-2')}Vaciar bandeja</button>
         ` : ''}
         <button class="btn" data-notif-act="select-visible" ${disabledAttr}>${icon('list-checks')}Seleccionar visibles</button>
-        <small class="muted safe-note">${icon('info')}Eliminar una notificación nunca borra proyectos, tareas, citas, memorias ni informes originales.</small>
+        <small class="muted safe-note">${icon('info')}Eliminar una notificación nunca borra proyectos, tareas, citas, memorias ni informes originales.${state.notifications_has_more ? ` Mostrando ${all.length} de ${state.notifications_total_available}; las acciones masivas operan sobre toda la bandeja real.` : ''}</small>
       </div>
 
       ${selCount > 0 ? `
@@ -169,7 +169,7 @@ export function renderNotificationsCenter({ state, esc, icon }) {
               <span class="notif-origin-icon">${icon(sourceIconName(n.source_agent))}</span>
               <div class="growz">
                 <div class="notif-head">
-                  <span class="notif-source-pill">${esc(n.source_label)}</span>
+                  <span class="notif-source-pill">${esc(n.source_label)}${n.source_verified ? '' : ' (no verificado)'}</span>
                   <span class="notif-cat-pill">${esc(catMeta.label)}</span>
                   <span class="notif-prio prio-${esc(n.priority)}">${esc(PRIORITY_LABELS[n.priority] || 'Normal')}</span>
                   <small class="muted">${esc(rel || formatLocalDateTime(n.created_at, tz))}</small>

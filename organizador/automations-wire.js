@@ -1,6 +1,6 @@
-import { autoUiState } from './automations-views.js?v=2'
-import { notifUiState } from './notifications-views.js?v=1'
-import { apiRequest } from './orchestrator-store.js?v=19'
+import { autoUiState } from './automations-views.js?v=3'
+import { notifUiState } from './notifications-views.js?v=2'
+import { apiRequest } from './orchestrator-store.js?v=20'
 
 export function wireAutomationsAndNotifications({ render, mutateCloud, announce, confirmAction, refreshCloud }) {
   // --- Checkboxes & filter inputs ---
@@ -31,6 +31,22 @@ export function wireAutomationsAndNotifications({ render, mutateCloud, announce,
     } else if (el.id === 'notif-unread') {
       notifUiState.unreadOnly = el.checked
       render()
+    } else if (el.closest('#auto-builder-form') && el.name === 'trigger_event') {
+      const box = document.querySelector('#auto-builder-form .action-checks')
+      if (box) {
+        const MAP = {
+          'project.created': [['create_onboarding_memory', 'Crear memoria inicial solo si falta'], ['notify_panel', 'Crear aviso sin duplicar la sincronización']],
+          'task.due_soon': [['suggest_free_slot', 'Sugerir bloque libre (sin crear cita)'], ['notify_panel', 'Crear aviso']],
+          'project.inactive': [['suggest_next_step', 'Añadir recomendación de siguiente paso'], ['notify_panel', 'Crear aviso']],
+          'schedule.pending_projects': [['count_active_projects', 'Contar proyectos activos o por revisar'], ['notify_panel', 'Crear aviso']],
+          'schedule.unfinished_tasks': [['count_open_tasks', 'Contar tareas abiertas'], ['notify_panel', 'Crear aviso']],
+          'schedule.summary_daily': [['daily_counts_summary', 'Resumir tareas y proyectos'], ['notify_panel', 'Crear aviso']],
+          'delegation.completed': [['notify_panel', 'Crear aviso cuando entregue la IA']],
+          'web_watch.check': [['dispatch_web_watch', 'Comprobar vigilancia web vinculada']],
+        }
+        const opts = MAP[el.value] || []
+        box.innerHTML = opts.map(([k, lbl]) => `<label class="inline-chk"><input type="checkbox" name="actions" value="${k}" checked>${lbl}</label>`).join('')
+      }
     }
   })
 
@@ -285,6 +301,8 @@ export function wireAutomationsAndNotifications({ render, mutateCloud, announce,
         description: String(fd.get('description') || '').trim(),
         trigger_event: String(fd.get('trigger_event') || 'task.due_soon'),
         notify_channel: String(fd.get('notify_channel') || 'panel'),
+        watch_id: String(fd.get('watch_id') || '').trim() || null,
+        actions: fd.getAll('actions').map(String).filter(Boolean),
         enabled: fd.has('enabled'),
         conditions: {
           hours_before: Number(fd.get('hours_before') || 48),

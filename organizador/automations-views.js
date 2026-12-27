@@ -3,7 +3,7 @@ import {
   DEFAULT_TIMEZONE,
   WATCH_STATUS_LABELS,
   formatLocalDateTime,
-} from './orchestrator-store.js?v=19'
+} from './orchestrator-store.js?v=20'
 
 export const autoUiState = {
   tab: 'rules', // 'rules' | 'watches' | 'history' | 'system'
@@ -61,6 +61,59 @@ function scheduleLabel(rule) {
   return `Cada ${mins} min`
 }
 
+const ACTIONS_BY_TRIGGER = {
+  'project.created': [
+    ['create_onboarding_memory', 'Crear memoria inicial solo si falta'],
+    ['notify_panel', 'Crear aviso sin duplicar la sincronización'],
+  ],
+  'task.due_soon': [
+    ['suggest_free_slot', 'Sugerir bloque libre (sin crear cita)'],
+    ['notify_panel', 'Crear aviso'],
+  ],
+  'project.inactive': [
+    ['suggest_next_step', 'Añadir recomendación de siguiente paso'],
+    ['notify_panel', 'Crear aviso'],
+  ],
+  'schedule.pending_projects': [
+    ['count_active_projects', 'Contar proyectos activos o por revisar'],
+    ['notify_panel', 'Crear aviso'],
+  ],
+  'schedule.unfinished_tasks': [
+    ['count_open_tasks', 'Contar tareas abiertas'],
+    ['notify_panel', 'Crear aviso'],
+  ],
+  'schedule.summary_daily': [
+    ['daily_counts_summary', 'Resumir tareas y proyectos'],
+    ['notify_panel', 'Crear aviso'],
+  ],
+  'delegation.completed': [
+    ['notify_panel', 'Crear aviso cuando entregue la IA'],
+  ],
+  'web_watch.check': [
+    ['dispatch_web_watch', 'Comprobar vigilancia web vinculada'],
+  ],
+}
+
+const LEGACY_ACTION_MAP = {
+  register_memory: 'create_onboarding_memory',
+  create_notification: 'notify_panel',
+  find_free_slot: 'suggest_free_slot',
+  create_followup_recommendation: 'suggest_next_step',
+}
+
+function activeActionKeys(rule) {
+  const normTrig = rule?.trigger_event === 'project.inactive_14d' ? 'project.inactive' : (rule?.trigger_event || 'task.due_soon')
+  const allowed = (ACTIONS_BY_TRIGGER[normTrig] || []).map(([k]) => k)
+  if (!Array.isArray(rule?.actions) || rule.actions.length === 0) return new Set(allowed)
+  const out = new Set()
+  for (const item of rule.actions) {
+    const raw = typeof item === 'string' ? item.toLowerCase() : String(item?.type || '').toLowerCase()
+    const mapped = LEGACY_ACTION_MAP[raw] || raw
+    if (allowed.includes(mapped)) out.add(mapped)
+  }
+  return out.size > 0 ? out : new Set(allowed)
+}
+
 function ruleSummaryText(rule) {
   const cond = rule.conditions || {}
   if (rule.trigger_event === 'task.due_soon') {
@@ -70,7 +123,7 @@ function ruleSummaryText(rule) {
     return `Si lleva ${cond.inactive_days || 14} días sin actividad${cond.keyword ? ` («${cond.keyword}»)` : ''}, sugiere un siguiente paso.`
   }
   if (rule.trigger_event === 'project.created') {
-    return 'Detecta repositorios nuevos, crea ficha/memoria sin duplicar y publica la novedad.'
+    return 'La sincronización de GitHub registra el repositorio y sus tareas/aviso; el motor asegura memoria si falta y evita duplicar avisos (no genera descripciones IA desde SQL).'
   }
   if (rule.trigger_event === 'delegation.completed') {
     return `Avisa cuando ${cond.agent ? cond.agent : 'cualquier IA externa'} entregue un encargo.`
@@ -127,52 +180,67 @@ function renderBuilderForm({ state, esc, icon, disabledAttr }) {
   const editing = autoUiState.editingId
     ? (state.automations || []).find(a => a.id === autoUiState.editingId)
     : null
-  const trig = editing?.trigger_event || 'task.due_soon'
+  const trig = editing?.trigger_event === 'project.inactive_14d' ? 'project.inactive' : (editing?.trigger_event || 'task.due_soon')
   const spec = editing?.schedule_spec || {}
   const cond = editing?.conditions || {}
+  const chosenActions = activeActionKeys(editing || { trigger_event: trig })
+  const actionOptions = ACTIONS_BY_TRIGGER[trig] || []
+  const watches = state.web_watches || []
   return `
   <article class="orch-card auto-builder">
     <div class="card-head">
-      <h3>${editing ? 'Editar automatización' : 'Constructor visual · CUANDO / SI / ENTONCES / AVISAR POR'}</h3>
+      <h3>${editing ? 'Editar automatización' : 'Constructor visual · CUANDO / SI / FRECUENCIA / ENTONCES / AVISAR POR'}</h3>
       <button class="btn" data-auto-act="close-builder">${icon('x')}Cerrar</button>
     </div>
     <form id="auto-builder-form" class="settings-form">
       <input type="hidden" name="id" value="${esc(editing?.id || '')}">
       <div class="split">
         <label>Nombre claro<input name="name" required maxlength="100" value="${esc(editing?.name || '')}" placeholder="Ej. Revisar tareas antes de vencer" ${disabledAttr}></label>
-        <label>AVISAR POR
+        <label>5. AVISAR POR
           <select name="notify_channel" ${disabledAttr}>
             ${Object.entries(CHANNEL_LABELS).map(([k, lbl]) => `<option value="${k}" ${(editing?.notify_channel || 'panel') === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
           </select>
         </label>
       </div>
       <div class="builder-flow">
-        <label><strong>1. CUANDO</strong> (disparador seguro)
+        <label><span><strong>1. CUANDO</strong> (disparador seguro)</span>
           <select name="trigger_event" ${disabledAttr}>
-            ${Object.entries(TRIGGER_LABELS).filter(([k]) => k !== 'project.inactive_14d').map(([k, lbl]) => `<option value="${k}" ${trig === k || (trig === 'project.inactive_14d' && k === 'project.inactive') ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+            ${Object.entries(TRIGGER_LABELS).filter(([k]) => k !== 'project.inactive_14d').map(([k, lbl]) => `<option value="${k}" ${trig === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
           </select>
         </label>
         <div class="split">
-          <label><strong>2. SI</strong> · Horas antes (tareas)<input name="hours_before" type="number" min="1" max="336" value="${esc(cond.hours_before ?? 48)}" ${disabledAttr}></label>
-          <label><strong>2. SI</strong> · Días inactivo (proyectos)<input name="inactive_days" type="number" min="1" max="365" value="${esc(cond.inactive_days ?? 14)}" ${disabledAttr}></label>
+          <label><span><strong>2. SI</strong> · Horas antes (tareas)</span><input name="hours_before" type="number" min="1" max="336" value="${esc(cond.hours_before ?? 48)}" ${disabledAttr}></label>
+          <label><span><strong>2. SI</strong> · Días inactivo (proyectos)</span><input name="inactive_days" type="number" min="1" max="365" value="${esc(cond.inactive_days ?? 14)}" ${disabledAttr}></label>
         </div>
         <div class="split">
           <label>Palabra clave o proyecto (opcional)<input name="keyword" maxlength="80" value="${esc(cond.keyword || '')}" placeholder="Ej. tesis" ${disabledAttr}></label>
           <label>Agente IA (opcional)<input name="agent" maxlength="40" value="${esc(cond.agent || '')}" placeholder="Ej. muse, dot o vacío = todos" ${disabledAttr}></label>
         </div>
         <div class="split">
-          <label><strong>3. ENTONCES</strong> · Frecuencia
+          <label><span><strong>3. FRECUENCIA</strong> (ciclo de 15 min)</span>
             <select name="sched_kind" ${disabledAttr}>
               <option value="interval" ${(spec.kind || 'interval') === 'interval' ? 'selected' : ''}>Intervalo regular</option>
               <option value="daily" ${spec.kind === 'daily' ? 'selected' : ''}>Todos los días (Lima)</option>
               <option value="weekly" ${spec.kind === 'weekly' ? 'selected' : ''}>Cada semana (Lima)</option>
             </select>
           </label>
-          <label>Cada cuántos minutos (si es intervalo)<input name="sched_minutes" type="number" min="15" max="10080" value="${esc(spec.minutes ?? 60)}" ${disabledAttr}></label>
+          <label>Cada cuántos minutos (intervalo)<input name="sched_minutes" type="number" min="15" max="10080" value="${esc(spec.minutes ?? 60)}" ${disabledAttr}></label>
         </div>
         <div class="split">
           <label>Día semanal<select name="sched_day" ${disabledAttr}>${Object.entries(DAY_LABELS).map(([k, lbl]) => `<option value="${k}" ${(spec.day || 'monday') === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}</select></label>
-          <label>Hora en Lima<input name="sched_time" type="time" value="${esc(spec.time || '08:00')}" ${disabledAttr}></label>
+          <label>Hora en Lima (precisión 15 min)<input name="sched_time" type="time" value="${esc(spec.time || '08:00')}" ${disabledAttr}></label>
+        </div>
+        <label>Vigilancia web vinculada (solo para «Vigilancia web»)
+          <select name="watch_id" ${disabledAttr}>
+            <option value="">Sin vincular (quedará «Sin configurar»)</option>
+            ${watches.map(w => `<option value="${esc(w.id)}" ${editing?.watch_id === w.id ? 'selected' : ''}>${esc(w.alias)} — ${esc(w.url)}</option>`).join('')}
+          </select>
+        </label>
+        <div>
+          <strong>4. ENTONCES</strong> <small class="muted">(acciones reales implementadas)</small>
+          <div class="action-checks">
+            ${actionOptions.map(([k, lbl]) => `<label class="inline-chk"><input type="checkbox" name="actions" value="${esc(k)}" ${chosenActions.has(k) ? 'checked' : ''} ${disabledAttr}>${esc(lbl)}</label>`).join('')}
+          </div>
         </div>
       </div>
       <label>Descripción breve<input name="description" maxlength="400" value="${esc(editing?.description || '')}" placeholder="Qué debe hacer Zafiro y por qué" ${disabledAttr}></label>
@@ -434,22 +502,22 @@ function renderSystemTab({ state, esc, icon, tz, disabledAttr }) {
 
   <article class="orch-card">
     <div class="card-head">
-      <div><h3>Limpieza automática (Fileman)</h3><small class="muted">Política configurable de retención · Estado actual: ${pol.enabled ? 'Activa' : 'Desactivada en desarrollo'}</small></div>
+      <div><h3>Limpieza automática (Fileman)</h3><small class="muted">Estado actual: Desactivada en desarrollo · sin purga automática programada</small></div>
     </div>
-    <p class="muted prose">Nunca se eliminan memorias, notas, agenda, proyectos, tareas, originales de informes ni credenciales.</p>
+    <p class="muted prose">La papelera conserva elementos hasta que exista un trabajo programado aprobado. Nunca se eliminan memorias, notas, agenda, proyectos, tareas, originales de informes ni credenciales.</p>
     <form id="auto-maint-form" class="settings-form">
       <div class="split">
-        <label>Papelera de notificaciones y reglas (días)<input name="notifications_trash_days" type="number" min="7" max="365" value="${esc(pol.notifications_trash_days ?? 30)}" ${disabledAttr}></label>
-        <label>Historial técnico de ejecuciones (días)<input name="automation_runs_days" type="number" min="7" max="365" value="${esc(pol.automation_runs_days ?? 30)}" ${disabledAttr}></label>
+        <label>Referencia papelera de notificaciones y reglas (días)<input name="notifications_trash_days" type="number" min="7" max="365" value="${esc(pol.notifications_trash_days ?? 30)}" ${disabledAttr}></label>
+        <label>Referencia historial técnico (días)<input name="automation_runs_days" type="number" min="7" max="365" value="${esc(pol.automation_runs_days ?? 30)}" ${disabledAttr}></label>
       </div>
       <div class="split">
-        <label>Resultados antiguos no guardados (días)<input name="watch_results_days" type="number" min="14" max="365" value="${esc(pol.watch_results_days ?? 90)}" ${disabledAttr}></label>
+        <label>Referencia resultados web no guardados (días)<input name="watch_results_days" type="number" min="14" max="365" value="${esc(pol.watch_results_days ?? 90)}" ${disabledAttr}></label>
         <label class="inline-chk"><input type="checkbox" name="temp_audio_immediate" ${pol.temp_audio_immediate !== false ? 'checked' : ''} ${disabledAttr}>Limpiar audios temporales al terminar</label>
       </div>
       <div class="quick-row lower">
-        <label class="inline-chk"><input type="checkbox" name="enabled" ${pol.enabled ? 'checked' : ''} ${disabledAttr}>Activar limpieza automática</label>
+        <span class="pill-lock">${icon('lock')}Purga automática desactivada</span>
         <button class="btn" type="button" data-auto-act="preview-maint" ${disabledAttr}>${icon('eye')}Simular limpieza</button>
-        <button class="btn primary" type="submit" ${disabledAttr}>${icon('save')}Guardar política</button>
+        <button class="btn primary" type="submit" ${disabledAttr}>${icon('save')}Guardar plazos de referencia</button>
       </div>
     </form>
     ${mp ? `<p class="muted preview-note">Simulación: papelera notificaciones (${mp.candidates?.notifications_trash ?? 0}), papelera reglas (${mp.candidates?.automations_trash ?? 0}), historial antiguo (${mp.candidates?.automation_runs ?? 0}), resultados web (${mp.candidates?.watch_results ?? 0}). Sin borrados ejecutados.</p>` : ''}

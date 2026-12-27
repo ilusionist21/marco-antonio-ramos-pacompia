@@ -1,7 +1,7 @@
 import { projectFor, pickerOptions, showImport } from './nube.js?v=1'
-import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=24'
-import { home, personalTasks, identity, remember, remindersView, aiUpdatesView, cloudProjects, focusState, wirePersonal, openPersonalDetailByRef, OPEN_DETAIL_KEY } from './personal.js?v=19'
-import { buildLookupBundle, isPersonalEvent, isPersonalReminder, isPersonalTask } from './personal-filter.js?v=3'
+import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=25'
+import { home, personalTasks, identity, remember, remindersView, aiUpdatesView, cloudProjects, focusState, wirePersonal, openPersonalDetailByRef, OPEN_DETAIL_KEY } from './personal.js?v=20'
+import { buildLookupBundle, isPersonalEvent, isPersonalReminder, isPersonalTask } from './personal-filter.js?v=4'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
 import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
 
@@ -22,15 +22,15 @@ import {
   loginOwnerSession,
   logoutOwnerSession,
   savePendingOps,
-} from './orchestrator-store.js?v=19'
+} from './orchestrator-store.js?v=20'
 import {
   renderAgendaView,
   renderAICenterView,
   renderSettingsView,
-} from './control-views.js?v=21'
-import { renderAutomationsCenter } from './automations-views.js?v=2'
-import { renderNotificationsCenter } from './notifications-views.js?v=1'
-import { wireAutomationsAndNotifications } from './automations-wire.js?v=1'
+} from './control-views.js?v=22'
+import { renderAutomationsCenter } from './automations-views.js?v=3'
+import { renderNotificationsCenter } from './notifications-views.js?v=2'
+import { wireAutomationsAndNotifications } from './automations-wire.js?v=2'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)

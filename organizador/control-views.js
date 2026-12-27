@@ -1,4 +1,4 @@
-import {calendar, focusState} from './personal.js?v=19'
+import {calendar, focusState} from './personal.js?v=20'
 import {
   ALL_DAY_HOURS,
   buildLookupBundle,
@@ -8,7 +8,7 @@ import {
   getWeekDays,
   isPersonalEvent,
   isPersonalReminder,
-} from './personal-filter.js?v=3'
+} from './personal-filter.js?v=4'
 import {
   DEFAULT_TIMEZONE,
   INTEGRATION_STATUS_LABELS,
@@ -20,7 +20,7 @@ import {
   formatLocalTime,
   getOwnerSession,
   localDateString,
-} from './orchestrator-store.js?v=19'
+} from './orchestrator-store.js?v=20'
 
 function renderAuthBanner(state, esc, icon) {
   const sess = getOwnerSession()

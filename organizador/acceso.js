@@ -1,4 +1,4 @@
-import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=19'
+import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=20'
 import { confirmAction } from './avisos.js?v=2'
 
 // Public same-origin OAuth 2.1 + MCP link recommended for every new AI connection.
