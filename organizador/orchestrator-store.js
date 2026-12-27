@@ -87,6 +87,7 @@ export const AI_UPDATE_WA_LABELS = {
 export function defaultOrchestratorState() {
   return {
     loaded_from_cloud: false,
+    catalog: [],
     last_cloud_sync_at: null,
     billing_status: 'unknown_unverified',
     cost_usd: null,
@@ -330,7 +331,8 @@ export async function apiRequest(path, { method = 'GET', body } = {}) {
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   let res
   try {
-    res = await fetch(ORCH_ENDPOINT + path, {
+    const endpoint = path === '/import-browser' ? ORCH_ENDPOINT.replace(/orchestrator-api$/, 'zafiro-browser-import') : ORCH_ENDPOINT + path
+    res = await fetch(endpoint, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -456,6 +458,7 @@ export function applyCloudOverview(cloud, pendingOps = []) {
     memories: (cloud.memories || []).map(m => ({
       id: m.id,
       category: m.category,
+      project_id: m.project_id ?? null,
       title: m.title,
       content: m.content,
       privacy: m.privacy_level || 'personal',
@@ -556,8 +559,11 @@ export function computeProjectProgress(project) {
 }
 
 export function buildDailyRecommendation(projects, state, timeZone = DEFAULT_TIMEZONE) {
-  const openTasks = []
-  for (const p of projects) {
+  const openTasks = state.loaded_from_cloud ? (state.tasks || []).filter(t=>!['done','cancelled'].includes(t.status)).map(t=>({
+    project: state.catalog?.find(p=>p.id===t.project_id)?.name || 'Personal',
+    text:t.title, score:t.priority_score || 0, reason:t.score_explanation || 'pendiente'
+  })) : []
+  for (const p of state.loaded_from_cloud ? [] : projects) {
     ;(p.tasks || []).forEach((t, idx) => {
       if (!t.done) {
         const baseScore = (p.star ? 30 : 10) + (p.state === 'active' ? 30 : 10) + Math.max(0, 20 - idx * 2)
@@ -574,19 +580,19 @@ export function buildDailyRecommendation(projects, state, timeZone = DEFAULT_TIM
   const today = localDateString(new Date(), timeZone)
   const todayEvents = (state.calendar_events || []).filter(e => eventOverlapsLocalDay(e, today, timeZone))
   const greetName = state.profile?.full_name ? state.profile.full_name.split(' ')[0] : ''
-  const cloudTasksOpen = (state.tasks || []).filter(t => t.status === 'todo' || t.status === 'in_progress').length
+  const cloudTasksOpen = (state.tasks || []).filter(t => !['done','cancelled'].includes(t.status)).length
   return {
     today,
     openTasks,
     cloudTasksOpen,
     todayEvents,
     greeting: greetName
-      ? `Hola, ${greetName}. Hoy (${today}) tienes ${todayEvents.length} bloque(s) en agenda y ${openTasks.length} tarea(s) local(es).`
-      : `Resumen del ${today} (${timeZone}): ${todayEvents.length} bloque(s) en agenda y ${openTasks.length} tarea(s) local(es).`,
+      ? `Hola, ${greetName}. Hoy (${today}) tienes ${todayEvents.length} bloque(s) en agenda y ${openTasks.length} tarea(s) pendiente(s).`
+      : `Resumen del ${today} (${timeZone}): ${todayEvents.length} bloque(s) en agenda y ${openTasks.length} tarea(s) pendiente(s).`,
     topAdvice: openTasks[0]
-      ? `Prioridad local sugerida: «${openTasks[0].text}» en ${openTasks[0].project} (${openTasks[0].reason}).`
+      ? `Prioridad sugerida · «${openTasks[0].text}» en ${openTasks[0].project} (${openTasks[0].reason}).`
       : state.loaded_from_cloud
-        ? 'No hay tareas locales abiertas; revisa las tareas sincronizadas o planifica tu día.'
+        ? 'Estás al día con tus tareas.'
         : 'Inicia sesión de propietario para cargar tu agenda, memoria, tareas en la nube y estado real de las siete IA.',
   }
 }

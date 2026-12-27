@@ -386,3 +386,22 @@ progress.progress-track::-webkit-progress-value{background:var(--text)}
 .aiu-status-row{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:.76rem;color:var(--muted)}
 .aiu-card .delegation-actions{width:100%;justify-content:flex-start}
 @media(max-width:600px){.ai-inbox-card>header{flex-direction:column;align-items:stretch}.aiu-filters{flex-direction:column;align-items:stretch}.aiu-filters input[type=date],.aiu-filters select{width:100%}.aiu-kpis span{white-space:normal}.aiu-card .delegation-actions .btn{flex:1 1 auto;justify-content:center}}
+
+/* Cloud lists and selective recovery of earlier browser archives. */
+.cloud-select,.copy-actions{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
+.cloud-select{max-width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:0 12px;flex-wrap:nowrap}
+.cloud-select select,.copy-actions select,.copy-entry select{min-width:0;max-width:100%;color:var(--text);background:var(--card);font:inherit;font-size:14px;min-height:42px}
+.cloud-select select{width:clamp(140px,24vw,300px);border:0}
+.cloud-select .i{color:var(--sub);width:16px;height:16px;flex:none}
+.cloud-details .linkz{display:inline-flex;color:var(--text);text-decoration:underline;text-underline-offset:3px}
+.copy-list{max-height:42dvh;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.copy-entry{border-bottom:1px solid var(--line);padding:12px 4px}
+.copy-entry label{display:flex!important;align-items:flex-start;gap:12px;cursor:pointer;font-size:14px;line-height:1.5}
+.copy-entry label span{min-width:0;max-height:9em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.copy-entry small{display:block;font-size:12px;color:var(--sub);margin-bottom:3px}
+.copy-entry input[type=checkbox]{flex:none;width:18px;height:18px;margin-top:2px;accent-color:var(--accent)}
+.copy-entry input:disabled+span{opacity:.65}
+.copy-entry select,.copy-actions select{display:block;width:100%;margin-top:6px;border:1px solid var(--line);border-radius:8px;padding:0 8px}
+.copy-actions{margin-top:16px;justify-content:space-between;align-items:flex-end}
+.copy-actions label{min-width:0;font-size:13px}
+@media(max-width:620px){.cloud-select{width:100%}.cloud-select select{width:100%}.copy-actions>*{width:100%}.copy-entry{padding-block:14px}}

@@ -1,5 +1,6 @@
-import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=20'
-import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=15'
+import { projectFor, pickerOptions, showImport } from './nube.js?v=1'
+import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=21'
+import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=16'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
 import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
 
@@ -8,7 +9,6 @@ import {
   DEFAULT_TIMEZONE,
   apiRequest,
   applyCloudOverview,
-  buildDailyRecommendation,
   computeProjectProgress,
   fetchCloudOverview,
   getEventBounds,
@@ -20,14 +20,14 @@ import {
   loginOwnerSession,
   logoutOwnerSession,
   savePendingOps,
-} from './orchestrator-store.js?v=15'
+} from './orchestrator-store.js?v=16'
 import {
   renderAgendaView,
   renderAICenterView,
   renderNotificationsView,
   renderAutomationsView,
   renderSettingsView,
-} from './control-views.js?v=17'
+} from './control-views.js?v=18'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
@@ -38,7 +38,7 @@ const orchSections = {
   connections: ['Conexiones', 'connections', 'WhatsApp, acceso móvil y asistentes de IA.'],
   agenda: ['Agenda', 'calendar', 'Explora tus actividades, compromisos y fechas de entrega.'],
   todo: ['Mis tareas', 'square-check-big', 'Tus pendientes personales y de proyectos, compartidos por MCP.'],
-  memory: ['Memoria', 'brain', 'Lo que has guardado, decidido y aprendido.'],
+  memory: ['Notas y memoria', 'brain', 'Tus notas personales y de proyectos, recuerdos y decisiones.'],
   who: ['Quién soy', 'person', 'El contexto personal que tus asistentes pueden consultar.'],
   library: ['Mis proyectos', 'folders', 'Catálogo de GitHub compartido con tus asistentes.'],
   'ai-center': ['Centro de IA', 'layers-3', 'Roles y proveedores conectados a tu memoria.'],
@@ -47,16 +47,12 @@ const orchSections = {
   settings: ['Configuración', 'settings-2', 'Perfil, zona horaria, modo de autonomía, integraciones y respaldo.'],
 }
 const views = {
-  all: ['Repositorios', 'layout-grid'],
-  stars: ['Favoritos', 'star'],
-  tasks: ['Tareas locales', 'square-check-big'],
-  notes: ['Notas locales', 'notebook-text']
+  all: ['Archivo de fichas', 'layout-grid'],
+  stars: ['Favoritos del archivo', 'star']
 }
 const subtitles = {
-  all: 'Organiza tus repositorios de GitHub con estados, avance, tareas y notas.',
-  stars: 'Accede a los proyectos que marcaste con una estrella.',
-  tasks: 'Consulta y completa las tareas de cada repositorio.',
-  notes: 'Revisa tus ideas y decisiones por proyecto.'
+  all: 'Copia anterior de este navegador. Las tareas y notas se gestionan en la nube.',
+  stars: 'Fichas que marcaste en este navegador.'
 }
 let projects = []
 let orchState = loadOrchestratorState()
@@ -67,7 +63,6 @@ let mode = 'grid'
 let selected = null
 let snapshot = null
 let restore = null
-let editing = null
 let busy = false
 let projectsUnsaved = false
 let pendingOpsUnsaved = false
@@ -96,7 +91,6 @@ const stateOptions = current => Object.entries(states).map(([key, text]) => opti
 const projectLink = p => `https://github.com/${owner}/${p.name}`
 const external = 'target="_blank" rel="noopener noreferrer"'
 const langClass = { Python: 'python', HTML: 'html', JavaScript: 'javascript', CSS: 'css', TypeScript: 'typescript' }
-const isCollection = () => view === 'tasks' || view === 'notes'
 const findProject = id => projects.find(p => p.id === Number(id))
 const sortByName = (a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })
 
@@ -192,19 +186,9 @@ function nav() {
   for (const keyNav of ['orch-nav','system-nav']) $('#'+keyNav).innerHTML = Object.entries(orchSections).filter(([k])=>k!=='library'&&system.has(k)===(keyNav==='system-nav')).map(([key, [title, image]]) =>
     `<button class="nav" data-orch="go" data-target="${key}" aria-current="${section === key ? 'page' : 'false'}">
     ${icon(image)}${title}${orchCounts[key] ? `<span>${orchCounts[key]}</span>` : ''}</button>`).join('')
-  const counts = {
-    all: projects.length,
-    stars: projects.filter(p => p.star).length,
-    tasks: projects.reduce((sum, p) => sum + pending(p), 0),
-    notes: projects.reduce((sum, p) => sum + p.notes.length, 0)
-  }
-  $('#views').innerHTML = Object.entries(views).map(([key, [title, image]]) =>
-    `<button class="nav" data-action="view" data-view="${key}" aria-current="${section === 'projects' && key === view ? 'page' : 'false'}">
-    ${icon(image)}${title}<span>${counts[key]}</span></button>`).join('')
-  if (orchState.loaded_from_cloud) {
-    $('#views').querySelector('[data-view=all]').innerHTML=icon('layout-grid')+'Fichas locales<span>'+projects.length+'</span>'
-    $('#views').insertAdjacentHTML('afterbegin',`<button class="nav" data-orch="go" data-target="library" aria-current="${section==='library'?'page':'false'}">${icon('folders')}Mis proyectos<span>${orchState.catalog.length}</span></button>`)
-  }
+  const legacy = section === 'projects' ? Object.entries(views).map(([key,[title,image]]) =>
+    `<button class="nav" data-action="view" data-view="${key}" aria-current="${view===key?'page':'false'}">${icon(image)}${title}</button>`).join('') : ''
+  $('#views').innerHTML=`<button class="nav" data-orch="go" data-target="library" aria-current="${section==='library'?'page':'false'}">${icon('folders')}Mis proyectos<span>${orchState.catalog.length}</span></button>`+legacy
   $('#statuses').innerHTML = Object.entries(states).map(([key, text]) =>
     `<button class="nav p-state-${key}" data-action="status" data-state="${key}" aria-pressed="${section === 'projects' && $('#state').value === key}">
     <i class="dot"></i>${text}<span>${projects.filter(p => p.state === key).length}</span></button>`).join('')
@@ -249,28 +233,8 @@ function card(p) {
     </div>
   </article>`
 }
-function entry(item, kind, index) {
-  const isTask = kind === 'tasks'
-  const title = isTask ? 'tarea' : 'nota'
-  const check = isTask ? `<input type="checkbox" data-check="${index}" ${item.done ? 'checked' : ''} aria-label="${item.done ? 'Reabrir' : 'Completar'} tarea">` : icon('sticky-note')
-  return `<div class="entry" data-kind="${kind}" data-index="${index}">${check}
-    <p class="${isTask && item.done ? 'completed' : ''}">${esc(item.text)}</p>
-    ${button('edit', 'pencil', 'Editar ' + title)}${button('delete', 'trash-2', 'Eliminar ' + title)}</div>`
-}
-function matchedEntries(p, kind, q = '') {
-  const projectMatch = fold(p.name).includes(q)
-  return p[kind].map((item, i) => projectMatch || fold(item.text).includes(q) ? entry(item, kind, i) : '').join('')
-}
-function collection(p, q) {
-  const rows = matchedEntries(p, view, q)
-  if (!rows) return ''
-  return `<section class="group" data-id="${p.id}">
-    <h2><img src="recursos/paisaje-${cover(p)}.webp" alt=""><button data-action="${view}">${p.name}${icon('chevron-right')}</button></h2>
-    ${rows}</section>`
-}
 function empty(filtered) {
-  const label = { all: 'Añade un repositorio para empezar', stars: 'Marca una estrella para guardar un favorito',
-    tasks: 'Aún no hay tareas', notes: 'Aún no hay notas' }
+  const label = { all: 'Añade un repositorio para empezar', stars: 'Marca una estrella para guardar un favorito' }
   const action = filtered ? 'clear' : view === 'all' ? 'add' : 'home'
   return `<div class="empty">${icon(filtered ? 'search' : views[view][1])}
     <h2>${filtered ? 'Sin resultados' : label[view]}</h2>
@@ -310,7 +274,7 @@ function render() {
     $('#title').textContent = secTitle
     $('#subtitle').textContent = secSubtitle
     $('#section').textContent = secTitle
-    $('#total').textContent = section === 'dashboard' ? projects.length : section === 'notifications' ? orchState.notifications.length : ''
+    $('#total').textContent = section === 'dashboard' ? orchState.catalog.length : section === 'notifications' ? orchState.notifications.length : ''
     $('#total').hidden = !$('#total').textContent
     document.title = secTitle + ' · Zafiro'
     const ctx = currentContext()
@@ -333,7 +297,6 @@ function render() {
   }
   $('#total').hidden = false
   $('#section').textContent = 'Proyectos'
-  const kind = isCollection()
   const q = fold(search.value.trim())
   const language = $('#language').value, privacy = $('#privacy').value, state = $('#state').value
   const filtered = !!(language || privacy || state)
@@ -343,24 +306,24 @@ function render() {
   $('#subtitle').textContent = subtitles[view]
   document.title = views[view][0] + ' · Zafiro'
   search.placeholder = 'Buscar ' + (view === 'all' ? 'proyectos' : views[view][0].toLowerCase()) + '…'
-  $('.modes').hidden = kind
+  $('.modes').hidden = false
   $('#filters').classList.toggle('filtered', filtered)
   $$('.modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.action === mode))
   const visible = projects.filter(p =>
     (view !== 'stars' || p.star) && (!state || state === p.state) &&
     (!language || (p.language || 'Otros') === language) &&
     (!privacy || (p.private ? 'private' : 'public') === privacy) &&
-    (kind || !q || [p.name, p.language, p.description, ...p.notes.map(n => n.text), ...p.tasks.map(t => t.text)].some(t => fold(t).includes(q))))
+    (!q || [p.name, p.language, p.description, ...p.notes.map(n => n.text), ...p.tasks.map(t => t.text)].some(t => fold(t).includes(q))))
   const sort = $('#sort').value
   visible.sort((a, b) => {
     if (sort === 'name') return sortByName(a, b)
     if (sort === 'pending') return pending(b) - pending(a) || sortByName(a, b)
     return (Date.parse(b.pushed_at) || 0) - (Date.parse(a.pushed_at) || 0) || sortByName(a, b)
   })
-  const html = kind ? visible.map(p => collection(p, q)).join('') : mode === 'kanban' ? renderKanban(visible) : visible.map(card).join('')
-  $('#content').className = kind ? 'collections' : mode
+  const html = mode === 'kanban' ? renderKanban(visible) : visible.map(card).join('')
+  $('#content').className = mode
   $('#content').innerHTML = html || empty(filtered || q)
-  const count = kind ? $$('#content .entry').length : visible.length
+  const count = visible.length
   $('#total').textContent = count
   $('#results').textContent = count + ' resultados'
 }
@@ -401,7 +364,7 @@ function showDialog(html, type = 'compact') {
 }
 function closeDialog() {
   dialog.close()
-  editing = selected = restore = null
+  selected = restore = null
   dialog.replaceChildren()
 }
 function errorInDialog(message) {
@@ -409,27 +372,12 @@ function errorInDialog(message) {
   if (error) error.textContent = message
   else void showError({ text: message })
 }
-function editor(kind, p) {
-  const task = kind === 'tasks'
-  const limit = task ? 300 : 10000
-  const add = task ? 'Añadir tarea' : 'Añadir nota'
-  const edit = editing?.kind === kind
-  const value = edit ? esc(p[kind][editing.index].text) : ''
-  const attrs = `name="text" maxlength="${limit}" required aria-label="${add}"`
-  const rows = matchedEntries(p, kind)
-  return `<section class="editor" id="${kind}">
-    <h3>${icon(task ? 'square-check-big' : 'sticky-note')}${views[kind][0]}
-    <span>${task ? (p.tasks.length - pending(p)) + '/' : ''}${p[kind].length}</span></h3>
-    <form data-kind="${kind}">
-      ${task ? `<input ${attrs} placeholder="Nueva tarea…" value="${value}">` :
-        `<textarea ${attrs} placeholder="Escribe una nota…" rows="3">${value}</textarea>`}
-      <div class="editor-actions">
-      ${edit ? '<button type="button" data-action="cancel-edit" class="text">Cancelar</button>' : ''}
-      <button class="btn ${task ? 'primary' : ''}" aria-label="${edit ? 'Guardar cambios' : add}" type="submit">
-      ${icon(edit ? 'check' : 'plus')}${task ? '' : edit ? 'Guardar cambios' : add}</button></div>
-    </form>
-    <div class="entries">${rows}</div>
-  </section>`
+function archivedLinks(p) {
+  const project = projectFor(p,orchState.catalog)
+  const n = p.tasks.length + p.notes.length
+  return `<section id="tasks" class="stack">${project?`<button class="btn" data-z="project-tasks" data-project="${esc(project.id)}">${icon('square-check-big')} Tareas del proyecto</button>
+    <button class="btn" data-z="project-notes" data-project="${esc(project.id)}">${icon('sticky-note')} Notas del proyecto</button>`:''}
+    ${n?`<button class="btn" data-action="copy-repo">Revisar copia anterior (${n})</button>`:''}</section>`
 }
 function summaryEditor(p) {
   return `<div class="about">
@@ -449,7 +397,6 @@ function details(p, focus) {
   const same = selected === p && dialog.open && !!$('#tasks')
   const scroll = same ? dialog.scrollTop : 0
   const draftDescription = same && !$('#describe').hidden ? $('#describe textarea').value : null
-  const drafts = same ? [$('#tasks input').value, $('#notes textarea').value] : ['', '']
   selected = p
   const unsavedBar = projectsUnsaved
     ? `<div class="dialog-unsaved" role="alert">${icon('info')}<span>Sin guardar en este navegador.</span><button type="button" class="btn warning-btn" data-action="retry-save">${icon('refresh-cw')}Reintentar</button><button type="button" class="btn warning-btn" data-action="download">${icon('download')}Copia</button></div>`
@@ -465,24 +412,17 @@ function details(p, focus) {
         <span>${icon(p.private ? 'lock' : 'globe')}${p.private ? 'Privado' : 'Público'}</span>
         <a class="text" href="${projectLink(p)}" ${external}>GitHub ${icon('arrow-up-right')}</a>
       </div>
-      ${editor('tasks', p)}${editor('notes', p)}
+      ${archivedLinks(p)}
       <button class="text danger remove" data-action="remove">${icon('trash-2')} Quitar del organizador</button>
     </div>
   </div>`, 'details')
-  for (const [i, field] of [$('#tasks input'), $('#notes textarea')].entries()) {
-    if (drafts[i] && focus !== field.closest('section').id) field.value = drafts[i]
-  }
   if (draftDescription !== null) {
     $('[data-action="describe"]').hidden = true
     $('#describe').hidden = false
     $('#describe textarea').value = draftDescription
   }
   dialog.scrollTop = scroll
-  if (focus) {
-    const field = $('#' + focus + ' [name="text"]')
-    field.focus()
-    field.setSelectionRange(field.value.length, field.value.length)
-  } else if (!same) {
+  if (!same) {
     $('#dialog [data-action="close"]').focus({ preventScroll: true })
   }
 }
@@ -515,7 +455,7 @@ function updateStatus() {
   } else {
     button.dataset.action = 'backup'
     button.title = 'Datos y copias'
-    if (!document.body.classList.contains('unsaved')) button.innerHTML = icon('hard-drive') + 'Guardado local'
+    if (!document.body.classList.contains('unsaved')) button.innerHTML = icon('hard-drive') + 'Archivo del navegador'
   }
   const area = $('#mcp-status')
   if (!area) return
@@ -538,20 +478,28 @@ function updateStatus() {
 
 function mcpDialog() {
   compact('Acceso de IA', `<p>Zafiro comparte tu perfil, actividades, tareas y recuerdos con tus clientes MCP autorizados.</p>
-    <p>Las tareas personales y los recuerdos se guardan en tu espacio privado. Las notas y listas locales de los repositorios siguen en este navegador. El vínculo del catálogo es independiente de tu inicio de sesión.</p>
+    <p>Las tareas y notas se guardan en tu nube. Puedes importar las copias antiguas desde Datos y copias. El vínculo del catálogo es independiente de tu inicio de sesión.</p>
     <div class="block" id="mcp-status"></div>`)
   updateStatus()
 }
 
 window.addEventListener('estado-mcp', updateStatus)
+function reviewArchive(repos) {
+  if(!orchState.loaded_from_cloud) return
+  showImport(repos, {state:orchState,esc,compact,apiRequest,refreshCloud,closeDialog,announce})
+}
 function backups() {
-  compact('Datos y copias', `<p>Los datos del organizador se guardan en este navegador. Descarga una copia antes de borrar sus datos o cambiar de dispositivo. En «Acceso de IA» puedes revisar qué fichas se comparten.</p>
-    <div class="stack"><button class="btn primary" data-action="download">${icon('download')}Descargar copia</button>
-    <button class="btn" data-action="import">${icon('upload')}Importar archivo</button></div>
-    <p>La copia incluye los datos privados. Guárdala en un lugar seguro.</p>
-    <div class="block"><h3>Sincronización con GitHub</h3>
-    <p>«Sincronizar» actualiza los repositorios públicos de @${owner}. Para los privados, importa la lista JSON actualizada. Ninguna acción modifica GitHub.</p>
-    <p>Los proyectos nuevos con actividad en los últimos 30 días se marcan como activos. Los archivados quedan en pausa y los demás, por revisar.</p></div>`)
+  const count = projects.reduce((sum,p)=>sum+p.tasks.length+p.notes.length,0)
+  compact('Datos y copias', `<p>Tus tareas y notas se guardan en la nube. La copia contiene información privada. Guárdala en un lugar seguro.</p>
+    <div class="stack"><button class="btn primary" data-orch="export-all">${icon('download')}Descargar copia de la nube</button></div>
+    <div class="block"><h3>Copias anteriores</h3>
+    <p>Revisa qué quieres importar a tu cuenta. Las copias originales se conservan.</p>
+    <div class="stack">
+      ${count?`<button class="btn" data-action="copy-browser">${icon('upload')}Revisar este navegador (${count})</button>`:''}
+      <button class="btn" data-action="copy-file">${icon('file-up')}Elegir copia JSON anterior</button>
+      <button class="btn" data-action="download">${icon('download')}Descargar archivo del navegador</button>
+      <button class="text" data-action="old-board">Abrir archivo de fichas</button>
+    </div></div>`)
 }
 function download() {
   const url = URL.createObjectURL(new Blob([serialize(projects)], { type: 'application/json' }))
@@ -645,35 +593,6 @@ function refreshProject(p, focus, reason = '') {
   if (p === selected) details(p, focus)
   return saved
 }
-async function editItem(p, row, remove) {
-  const { kind, index } = row.dataset
-  const idx = Number(index)
-  const list = p[kind]
-  const target = list[idx]
-  if (!target) return
-  if (remove) {
-    const ok = await confirmAction({
-      title: kind === 'tasks' ? '¿Eliminar esta tarea?' : '¿Eliminar esta nota?',
-      text: 'Se quitará de esta ficha local. Puedes volver a añadirla cuando quieras.',
-      confirmText: kind === 'tasks' ? 'Eliminar tarea' : 'Eliminar nota',
-      cancelText: 'Cancelar',
-      tone: 'danger',
-    })
-    if (!ok) return
-    const currentIdx = list[idx] === target ? idx : list.indexOf(target)
-    if (currentIdx === -1) return
-    list.splice(currentIdx, 1)
-    if (editing?.kind === kind) editing = null
-    const saved = refreshProject(p, undefined, kind === 'tasks' ? 'la eliminación de la tarea' : 'la eliminación de la nota')
-    if (saved) announce(kind === 'tasks' ? 'Tarea eliminada (local).' : 'Nota eliminada (local).', 'success')
-    else announce(kind === 'tasks' ? 'La tarea se quitó solo en memoria: no se pudo guardar. Reintenta o descarga una copia.' : 'La nota se quitó solo en memoria: no se pudo guardar. Reintenta o descarga una copia.', 'error')
-  } else {
-    editing = { kind, index: idx }
-    details(p, kind)
-  }
-}
-
-
 document.addEventListener('click', async event => {
   const el = event.target.closest('[data-action]')
   if (!el) return
@@ -720,20 +639,33 @@ document.addEventListener('click', async event => {
       $('#describe textarea').focus()
       break
     case 'cancel-description': $('.about').outerHTML = summaryEditor(p); break
-    case 'tasks': case 'notes': details(p, action); break
-    case 'close': closeDialog(); break
-    case 'edit': case 'delete': await editItem(p, el.closest('.entry'), action === 'delete'); break
-    case 'cancel-edit': {
-      const kind = editing.kind
-      editing = null
-      details(p, kind)
+    case 'tasks': case 'notes': {
+      const project=projectFor(p,orchState.catalog)
+      if(!project){reviewArchive([p]);break}
+      if(action==='tasks'){focusState.taskProject=project.id;focusState.taskFilter='all';switchSection('todo')}
+      else{focusState.noteProject=project.id;switchSection('memory')}
       break
     }
+    case 'copy-browser': reviewArchive(projects);break
+    case 'copy-repo': if(p)reviewArchive([p]);break
+    case 'old-board': closeDialog();switchView('all');break
+    case 'copy-file': {
+      const file=document.createElement('input')
+      file.type='file';file.accept='.json,application/json'
+      file.onchange=async()=>{
+        if(!file.files[0])return
+        try{reviewArchive(readBackup(JSON.parse(await file.files[0].text())))}
+        catch{errorInDialog('Selecciona una copia JSON del organizador anterior.')}
+      }
+      file.click()
+      break
+    }
+    case 'close': closeDialog(); break
     case 'remove': {
       if (!p) break
       const ok = await confirmAction({
         title: '¿Quitar este proyecto de tus fichas?',
-        text: 'Se eliminarán sus tareas y notas locales. El repositorio seguirá en GitHub y podrá reaparecer al sincronizar.',
+        text: 'Se quitará esta ficha y su copia anterior del navegador. Los datos de la nube y GitHub se conservarán.',
         confirmText: 'Quitar ficha',
         cancelText: 'Cancelar',
         tone: 'danger',
@@ -848,11 +780,6 @@ document.addEventListener('change', event => {
       if (saved) announce(`Estado actualizado a ${projectStatus(p.state).label} (local).`, 'success')
       else announce(`No se pudo guardar el estado «${projectStatus(p.state).label}» en este navegador. Sigue «Sin guardar».`, 'error')
     }
-  } else if (el.hasAttribute('data-check')) {
-    const p = findProject(el.closest('[data-id]').dataset.id)
-    p.tasks[el.dataset.check].done = el.checked
-    const saved = refreshProject(p, undefined, 'el estado de la tarea')
-    if (!saved) announce('No se pudo guardar el cambio de la tarea en este navegador. Reintenta o descarga una copia.', 'error')
   } else if (el.id === 'proj-day-picker') {
     focusState.projDay = el.value
     render()
@@ -870,8 +797,9 @@ document.addEventListener('change', event => {
 dialog.addEventListener('submit', event => {
   event.preventDefault()
   const form = event.target
-  if (form.id.startsWith('orch-') || form.id.startsWith('personal-')) return
-  if (form.id === 'describe') {
+  const formId = form.getAttribute('id') || ''
+  if (formId.startsWith('orch-') || formId.startsWith('personal-')) return
+  if (formId === 'describe') {
     selected.description = form.elements.description.value.trim()
     const saved = save({ reason: 'la descripción' })
     render()
@@ -885,7 +813,7 @@ dialog.addEventListener('submit', event => {
     }
     return
   }
-  if (form.id === 'manual') {
+  if (formId === 'manual') {
     try {
       const name = repoName($('#repo').value)
       if (projects.some(p => fold(p.name) === fold(name))) throw Error('Ya tienes este repositorio en el organizador.')
@@ -900,35 +828,6 @@ dialog.addEventListener('submit', event => {
       if (!saved) announce('El repositorio se añadió solo en memoria: no se pudo guardar en este navegador. Reintenta o descarga una copia.', 'error')
     } catch (err) { errorInDialog(err.message) }
     return
-  }
-  const kind = form.dataset.kind
-  const field = form.elements.text
-  const text = field.value.trim()
-  if (!text) {
-    field.focus()
-    return
-  }
-  const wasEdit = editing?.kind === kind
-  if (wasEdit) {
-    selected[kind][editing.index].text = text
-    editing = null
-  } else selected[kind].push({ text, done: false })
-  field.value = ''
-  const saved = refreshProject(selected, kind, wasEdit ? (kind === 'tasks' ? 'la edición de la tarea' : 'la edición de la nota') : (kind === 'tasks' ? 'la nueva tarea' : 'la nueva nota'))
-  if (saved) {
-    announce(
-      wasEdit
-        ? (kind === 'tasks' ? 'Tarea actualizada (local).' : 'Nota actualizada (local).')
-        : (kind === 'tasks' ? 'Tarea añadida (local).' : 'Nota añadida (local).'),
-      'success'
-    )
-  } else {
-    announce(
-      kind === 'tasks'
-        ? 'La tarea quedó solo en memoria: no se pudo guardar. Reintenta o descarga una copia.'
-        : 'La nota quedó solo en memoria: no se pudo guardar. Reintenta o descarga una copia.',
-      'error'
-    )
   }
 })
 dialog.addEventListener('cancel', event => {
@@ -980,14 +879,13 @@ async function start() {
   mode = savedMode === 'list' || savedMode === 'kanban' ? savedMode : 'grid'
   const savedSection = preference('section')
   if (savedSection && (savedSection !=='library'||hasActiveOwnerSession()) && (savedSection === 'projects' || Object.hasOwn(orchSections, savedSection))) {
-    section = savedSection
+    section = savedSection === 'projects' ? 'library' : savedSection
   }
   try { snapshot = localStorage.getItem(storageKey) } catch { /* save() warns about unavailable storage. */ }
   if (snapshot) {
     try { projects = readBackup(JSON.parse(snapshot)) }
     catch {
-      warn('Los datos guardados no se pudieron leer. Importa una copia para restaurarlos.')
-      return
+      warn('No se pudo leer el archivo anterior del navegador. Tu cuenta en la nube sigue disponible.')
     }
   } else {
     try {
@@ -1142,6 +1040,8 @@ document.addEventListener('click', async event => {
   const todayLocal = (act==='new-event'||act==='new-reminder') && ['agenda','dashboard'].includes(section) && focusState.day ? focusState.day : localDateString(new Date(), tz)
   switch (act) {
     case 'go':
+      if(el.dataset.target==='todo')focusState.taskProject=''
+      if(el.dataset.target==='memory')focusState.noteProject=''
       switchSection(el.dataset.target)
       break
     case 'agenda-mode':
@@ -1282,9 +1182,10 @@ document.addEventListener('click', async event => {
       break
     }
     case 'new-memory':
-      compact('Guardar en memoria central', `<form id="orch-mem-form" class="settings-form">
-        <label>Título<input name="title" required placeholder="Ej. Preferencia de arquitectura"></label>
-        <label>Categoría<select name="category"><option value="personal">Personal</option><option value="project">Proyecto</option><option value="preference">Preferencia</option><option value="technical">Técnica</option><option value="fact">Hecho</option></select></label>
+      compact('Nueva nota', `<form id="orch-mem-form" class="settings-form">
+        <label>Título<input name="title" maxlength="160" required placeholder="Ej. Preferencia de arquitectura"></label>
+        <label>Proyecto<select name="project_id">${pickerOptions(orchState.catalog,el.dataset.project,esc,'Personal',false)}</select></label>
+        <label>Categoría<select name="category"><option value="personal">Personal</option><option value="project" ${orchState.catalog.some(p=>p.id===el.dataset.project)?'selected':''}>Proyecto</option><option value="preference">Preferencia</option><option value="technical">Técnica</option><option value="fact">Hecho</option></select></label>
         <label>Privacidad<select name="privacy"><option value="personal">Personal</option><option value="public">Público</option><option value="private">Privado</option><option value="confidential">Solo yo</option></select></label>
         <label>Contenido<textarea name="content" rows="3" maxlength="3000" required></textarea></label><p>«Solo yo» reserva el recuerdo para la web. Los demás niveles están disponibles para tus asistentes autorizados.</p>
         <button class="btn primary" type="submit">${icon('save')}Guardar en servidor</button>
@@ -1468,6 +1369,7 @@ document.addEventListener('click', async event => {
       await mutateCloud(`/sources?id=${encodeURIComponent(el.dataset.id)}`, { method: 'DELETE', summary: 'Eliminar fuente', successMsg: 'Fuente eliminada.' })
       break
     case 'export-all': {
+      if(dialog.open)closeDialog()
       let payload
       if (hasActiveOwnerSession()) {
         try {
@@ -1498,8 +1400,9 @@ document.addEventListener('click', async event => {
 
 document.addEventListener('submit', async event => {
   const form = event.target
+  const formId = form.getAttribute('id') || ''
   const tz = orchState.profile.timezone || DEFAULT_TIMEZONE
-  if (form.id === 'orch-login-form') {
+  if (formId === 'orch-login-form') {
     event.preventDefault()
     const fd = new FormData(form)
     const btn = form.querySelector('button[type="submit"]')
@@ -1518,7 +1421,7 @@ document.addEventListener('submit', async event => {
     } finally {
       if (btn) btn.disabled = false
     }
-  } else if (form.id === 'orch-settings-form') {
+  } else if (formId === 'orch-settings-form') {
     event.preventDefault()
     const fd = new FormData(form)
     await mutateCloud('/settings', {
@@ -1533,7 +1436,7 @@ document.addEventListener('submit', async event => {
       summary: 'Guardar configuración',
       successMsg: 'Configuración confirmada en Supabase.',
     })
-  } else if (form.id === 'orch-event-form') {
+  } else if (formId === 'orch-event-form') {
     event.preventDefault()
     const fd = new FormData(form)
     const startIso = localInputToIso(String(fd.get('start')), tz)
@@ -1551,7 +1454,7 @@ document.addEventListener('submit', async event => {
       summary: `Crear bloque ${fd.get('title')}`,
       successMsg: 'Bloque guardado en Supabase.',
     })
-  } else if (form.id === 'orch-rem-form') {
+  } else if (formId === 'orch-rem-form') {
     event.preventDefault()
     const fd = new FormData(form)
     const remindIso = localInputToIso(String(fd.get('remind_at')), tz)
@@ -1562,22 +1465,27 @@ document.addEventListener('submit', async event => {
       summary: `Recordatorio ${fd.get('title')}`,
       successMsg: 'Recordatorio guardado en Supabase.',
     })
-  } else if (form.id === 'orch-mem-form') {
+  } else if (formId === 'orch-mem-form') {
     event.preventDefault()
     const fd = new FormData(form)
-    closeDialog()
-    await mutateCloud('/memories', {
+    if (!String(fd.get('title')).trim() || !String(fd.get('content')).trim()) return errorInDialog('Escribe un título y el contenido de la nota.')
+    const saveButton = form.querySelector('[type=submit]')
+    saveButton.disabled = true
+    const saved = await mutateCloud('/memories', {
       method: 'POST',
       body: {
         title: String(fd.get('title')),
         category: String(fd.get('category')),
+        project_id: fd.get('project_id') || null,
         privacy_level: String(fd.get('privacy')),
         content: String(fd.get('content')),
       },
       summary: `Guardar memoria ${fd.get('title')}`,
-      successMsg: 'Recuerdo guardado en Supabase.',
+      successMsg: 'Nota guardada en la nube.',
     })
-  } else if (form.id === 'orch-dec-form') {
+    if (form.isConnected && (saved.ok || saved.persisted)) closeDialog()
+    else if (form.isConnected) { saveButton.disabled = false; errorInDialog(saved.error) }
+  } else if (formId === 'orch-dec-form') {
     event.preventDefault()
     const fd = new FormData(form)
     closeDialog()
@@ -1591,7 +1499,7 @@ document.addEventListener('submit', async event => {
       summary: `Registrar decisión ${fd.get('title')}`,
       successMsg: 'Decisión registrada en Supabase.',
     })
-  } else if (form.id === 'orch-auto-form') {
+  } else if (formId === 'orch-auto-form') {
     event.preventDefault()
     const fd = new FormData(form)
     closeDialog()
@@ -1605,7 +1513,7 @@ document.addEventListener('submit', async event => {
       summary: `Crear automatización ${fd.get('name')}`,
       successMsg: 'Automatización guardada en Supabase.',
     })
-  } else if (form.id === 'orch-progress-form') {
+  } else if (formId === 'orch-progress-form') {
     event.preventDefault()
     const fd = new FormData(form)
     closeDialog()
@@ -1619,7 +1527,7 @@ document.addEventListener('submit', async event => {
       summary: 'Registrar avance',
       successMsg: 'Avance guardado en la bitácora diaria.',
     })
-  } else if (form.id === 'orch-watch-form') {
+  } else if (formId === 'orch-watch-form') {
     event.preventDefault()
     const fd = new FormData(form)
     const kws = String(fd.get('keywords') || '').split(',').map(s => s.trim()).filter(Boolean)
@@ -1636,7 +1544,7 @@ document.addEventListener('submit', async event => {
       summary: 'Crear vigilancia web',
       successMsg: 'Vigilancia creada (esperando primera lectura).',
     })
-  } else if (form.id === 'orch-proactive-form') {
+  } else if (formId === 'orch-proactive-form') {
     event.preventDefault()
     const fd = new FormData(form)
     await mutateCloud('/notifications/proactive-prefs', {

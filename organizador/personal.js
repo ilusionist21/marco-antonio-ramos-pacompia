@@ -1,4 +1,5 @@
-import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS,AI_UPDATE_TYPE_LABELS,AI_UPDATE_WA_LABELS} from './orchestrator-store.js?v=15'
+import {pickerOptions} from './nube.js?v=1'
+import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS,AI_UPDATE_TYPE_LABELS,AI_UPDATE_WA_LABELS} from './orchestrator-store.js?v=16'
 import {cover,projectStatus} from './datos.js?v=8'
 const cloudLangClass={Python:'python',HTML:'html',JavaScript:'javascript',CSS:'css',TypeScript:'typescript'}
 const monthName = (day, options) => {
@@ -26,7 +27,7 @@ function entries({state:s,projects}) {
    all.push({type,title,when,id,info,day,end:end?localDateString(new Date(Date.parse(end)-1),tz):day})
  }
  const repos=new Map()
- for(const p of projects) repos.set(p.name, p.pushed_at)
+ for(const p of s.loaded_from_cloud ? [] : projects) repos.set(p.name, p.pushed_at)
  for(const p of s.catalog||[]) if(!repos.get(p.name)||Date.parse(p.last_github_activity)>=Date.parse(repos.get(p.name)))repos.set(p.name,p.last_github_activity)
  for (const [name,date] of repos) push('repo',name,date,name)
  for (const t of s.tasks) if(t.status!=='cancelled') push(t.status==='done'?'done':t.due_at?'due':'task',t.title,t.completed_at||t.due_at||t.created_at,t.id,null,t.description)
@@ -354,14 +355,18 @@ export function home(ctx){
  </section><section class="pane"><header><h2>Actividad reciente</h2>${icon('activity')}</header>
  ${latest.map(e=>`<button class="recentz" data-z="reveal" data-id="${e.day}">${icon(glyphs[e.type])}<span>${esc(e.title)}</span><small>${monthName(e.day,{day:'numeric',month:'short'})}</small></button>`).join('')||'<p class="noitems">Sin actividad registrada.</p>'}</section></div>`
 }
+function projectPicker(ctx, current, label) {
+ return `<label class="cloud-select">${ctx.icon('folders')}<select id="project-scope" aria-label="${label}">${pickerOptions(ctx.state.catalog, current, ctx.esc, 'Todos los proyectos', true)}</select></label>`
+}
+const matchesScope = (id, scope) => !scope || (scope==='personal' ? !id : id===scope)
+
 export function personalTasks(ctx){
  const {state:s,icon}=ctx
  if(!s.loaded_from_cloud)return lockCard(icon,'Tus tareas personales','Consulta lo pendiente y guarda fechas que también puedan ver tus asistentes.')
- const filter=focusState.taskFilter
- const arr=s.tasks.filter(t=>t.status!=='cancelled'&&(filter==='all'||(filter==='open'?openTask(t):t.status==='done')))
- return `<div class="rowz"><div class="segz">${[['open','Pendientes'],['done','Completadas'],['all','Todas']].map(([k,l])=>`<button data-z="task-filter" data-id="${k}" aria-pressed="${filter===k}">${l}</button>`).join('')}</div><button class="btn primary" data-z="new-task">${icon('plus')} Nueva tarea</button></div>
- <section class="pane">${taskList(ctx,arr)}</section>
- <button class="linkz lower" data-action="view" data-view="tasks">${icon('hard-drive')} Tareas locales por repositorio ${icon('arrow-right')}</button>`
+ const filter=focusState.taskFilter, project=focusState.taskProject||''
+ const arr=s.tasks.filter(t=>matchesScope(t.project_id,project)&&t.status!=='cancelled'&&(filter==='all'||(filter==='open'?openTask(t):t.status==='done')))
+ return `<div class="rowz"><div class="segz">${[['open','Pendientes'],['done','Completadas'],['all','Todas']].map(([k,l])=>`<button data-z="task-filter" data-id="${k}" aria-pressed="${filter===k}">${l}</button>`).join('')}</div>${projectPicker(ctx,project,'Filtrar tareas por proyecto')}<button class="btn primary" data-z="new-task" data-project="${ctx.esc(project)}">${icon('plus')} Nueva tarea</button></div>
+ <section class="pane">${taskList(ctx,arr)}</section>`
 }
 
 const fields=[['areas_of_interest','Intereses'],['technical_skills','Conocimientos'],['habitual_tools','Herramientas'],['goals','Objetivos']]
@@ -374,13 +379,15 @@ export function identity({state:s,icon,esc}){
  <div class="pane"><h2>Cómo trabajo</h2><p class="zbody">${esc(p.working_style||'Sin especificar')}</p></div>
  <div class="pane"><h2>Mi memoria por MCP</h2><p class="zbody">Las IA que autorices con el enlace MCP universal pueden consultar tu perfil y catálogo según los permisos que apruebes. Marca un recuerdo como «Solo yo» para reservarlo al panel.</p><button class="linkz lower" data-action="mcp">Acceso de IA ${icon('arrow-right')}</button></div>`
 }
-export function remember({state:s,icon,esc}){
+export function remember(ctx){
+ const {state:s,icon,esc}=ctx
+ const scope=focusState.noteProject||''
  if(!s.loaded_from_cloud)return lockCard(icon,'Lo que quieres recordar','Accede a tus recuerdos, decisiones y conversaciones compartidas por MCP.')
- const records=[...s.memories.map(m=>({...m,type:'Recuerdo',stamp:m.updated_at})),...s.decisions.filter(d=>d.status==='active').map(d=>({...d,type:'Decisión',stamp:d.decided_at,content:[d.decision,d.justification].filter(Boolean).join(' · ')})),...s.summaries.map(v=>({title:v.topic,type:'Conversación',stamp:v.occurred_at,content:[v.problem_attempted,v.implemented_solution,v.next_recommended_action].filter(Boolean).join(' · ')}))].sort((a,b)=>Date.parse(b.stamp)-Date.parse(a.stamp))
- return `<div class="rowz"><label class="zfind">${icon('search')}<input type="search" id="find-recall" placeholder="Buscar en mi memoria" aria-label="Buscar en mi memoria"></label><div><button class="btn" data-orch="new-decision">${icon('book-marked')} Registrar decisión</button><button class="btn primary" data-orch="new-memory">${icon('plus')} Guardar recuerdo</button></div></div>
+ const records=[...s.memories.filter(m=>matchesScope(m.project_id,scope)).map(m=>({...m,type:'Recuerdo',stamp:m.updated_at})),...s.decisions.filter(d=>!scope && d.status==='active').map(d=>({...d,type:'Decisión',stamp:d.decided_at,content:[d.decision,d.justification].filter(Boolean).join(' · ')})),...s.summaries.filter(()=>!scope).map(v=>({title:v.topic,type:'Conversación',stamp:v.occurred_at,content:[v.problem_attempted,v.implemented_solution,v.next_recommended_action].filter(Boolean).join(' · ')}))].sort((a,b)=>Date.parse(b.stamp)-Date.parse(a.stamp))
+ return `<div class="rowz"><label class="zfind">${icon('search')}<input type="search" id="find-recall" placeholder="Buscar en mi memoria" aria-label="Buscar en mi memoria"></label>${projectPicker(ctx,scope,'Filtrar notas por proyecto')}<div><button class="btn" data-orch="new-decision">${icon('book-marked')} Registrar decisión</button><button class="btn primary" data-orch="new-memory" data-project="${esc(scope)}">${icon('plus')} Nueva nota</button></div></div>
  <div class="zfields" id="recalls">${records.map(r=>`<article class="pane recall">
  <header><small>${esc(categories[r.category]||r.type)} · ${monthName(localDateString(r.stamp,s.profile.timezone),{day:'numeric',month:'short',year:'numeric'})}</small>${r.type==='Recuerdo'?`<button class="icon" data-z="edit-memory" data-id="${esc(r.id)}" aria-label="Editar recuerdo">${icon('pencil')}</button><button class="icon" data-orch="del-memory" data-id="${esc(r.id)}" aria-label="Archivar recuerdo">${icon('archive')}</button>`:''}</header>
- <h2>${esc(r.title)}</h2><p class="zbody">${esc(r.content)}</p><small>${esc([privacyNames[r.privacy],r.agent].filter(Boolean).join(' · '))}</small>
+ <h2>${esc(r.title)}</h2><p class="zbody">${esc(r.content)}</p><small>${esc([s.catalog.find(p=>p.id===r.project_id)?.name,privacyNames[r.privacy],r.agent].filter(Boolean).join(' · '))}</small>
  </article>`).join('')}</div><div id="no-recall" class="noitems" ${records.length?'hidden':''}>No hay recuerdos que mostrar.</div>`
 }
 export function wirePersonal({context,render,compact,closeDialog,mutateCloud,announce,errorInDialog,switchSection,refreshCloud}){
@@ -388,6 +395,13 @@ export function wirePersonal({context,render,compact,closeDialog,mutateCloud,ann
  const active=()=>context().state.loaded_from_cloud
  const showForm=(title,id,body)=>{compact(title,`<form class="settings-form" id="${id}">${body}<button class="btn primary" type="submit">Guardar</button></form>`)}
  const find=(list,id)=>list.find(r=>r.id===id)
+ document.addEventListener('change',ev=>{
+  if(ev.target.id!=='project-scope')return
+  const tasks=document.body.dataset.section==='todo'
+  focusState[tasks?'taskProject':'noteProject']=ev.target.value
+  render()
+  document.querySelector('#project-scope')?.focus({preventScroll:true})
+ })
  document.addEventListener('input',ev=>{
   if(ev.target.id!=='find-recall')return
   const norm=v=>v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
@@ -408,6 +422,14 @@ export function wirePersonal({context,render,compact,closeDialog,mutateCloud,ann
   if(z==='today'||z==='day'){focusState.day=id||today;redraw();if(z==='day'&&matchMedia('(max-width:730px)').matches)document.querySelector('.dayz')?.scrollIntoView({block:'nearest'});return}
   if(z==='prev'||z==='next'){moveMonth(z==='next'?1:-1);return redraw()}
   if(z==='reveal'){focusState.day=id;switchSection('agenda');document.querySelector('[data-mode=monthly]')?.click();return}
+  if(z==='project-tasks'||z==='project-notes'){
+   const tasks=z==='project-tasks'
+   if(document.querySelector('#dialog')?.open)closeDialog()
+   focusState[tasks?'taskProject':'noteProject']=target.dataset.project||''
+   if(tasks)focusState.taskFilter='open'
+   switchSection(tasks?'todo':'memory')
+   return
+  }
   if(z==='task-filter'){focusState.taskFilter=id;return render()}
   if(z==='today-origin'){focusState.todayOrigin=id;return render()}
   if(z==='del-filter'){focusState.delegateFilter=id;return render()}
@@ -438,7 +460,7 @@ export function wirePersonal({context,render,compact,closeDialog,mutateCloud,ann
     const task=find(s.tasks,id)
     const due=task?.due_at?localDateString(task.due_at,tz)+'T'+new Intl.DateTimeFormat('en-GB',{timeZone:tz,hourCycle:'h23',hour:'2-digit',minute:'2-digit'}).format(new Date(task.due_at)):target.dataset.date?target.dataset.date+'T09:00':''
     showForm(task?'Editar tarea':'Nueva tarea','personal-task',`<input name="id" type="hidden" value="${esc(task?.id||'')}"><label>Tarea<input name="title" maxlength="240" required placeholder="¿Qué tienes pendiente?" value="${esc(task?.title||'')}" autofocus></label>
-    <label>Fecha límite · ${esc(tz)}<input type="datetime-local" name="due" value="${esc(due)}"></label>
+    ${task?.description?`<p class="zbody">${esc(task.description)}</p>`:''}<label>Fecha límite · ${esc(tz)}<input type="datetime-local" name="due" value="${esc(due)}"></label>
     ${task?`<label>Estado<select name="status">${Object.entries({todo:'Pendiente',in_progress:'En curso',done:'Completada',blocked:'Bloqueada',cancelled:'Cancelada'}).map(([k,v])=>`<option value="${k}" ${task.status===k?'selected':''}>${v}</option>`).join('')}</select></label>`:`<label>Proyecto<select name="project"><option value="">Personal</option>${s.catalog.map(p=>`<option value="${esc(p.id)}" ${target.dataset.project===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`}`)
   }
   if(z==='edit-profile'){
@@ -458,10 +480,11 @@ export function wirePersonal({context,render,compact,closeDialog,mutateCloud,ann
  })
  document.addEventListener('submit', async ev=>{
    const form=ev.target
-   if(!form.id?.startsWith('personal-'))return
+   const formId=form.getAttribute('id')||''
+   if(!formId.startsWith('personal-'))return
    ev.preventDefault()
    const data=Object.fromEntries(new FormData(form))
-   const who=form.id==='personal-who', note=form.id==='personal-note'
+   const who=formId==='personal-who', note=formId==='personal-note'
    if(who) for(const [key] of fields)data[key]=data[key].split('\n').map(v=>v.trim()).filter(Boolean)
    else if(!note){
      data.due_at=data.due?localInputToIso(data.due,context().state.profile.timezone):null
@@ -469,11 +492,12 @@ export function wirePersonal({context,render,compact,closeDialog,mutateCloud,ann
      else if(find(context().state.tasks,data.id)?.status===data.status)delete data.status
      delete data.due;delete data.project
    }
+   if(note&&data.content.length>3000)return errorInDialog('Esta nota antigua supera los 3000 caracteres. Acórtala antes de guardar o conserva el original sin cambios.')
    if(data.title!==undefined&&!data.title.trim())return errorInDialog('Escribe un título.')
    const btn=form.querySelector('[type=submit]');btn.disabled=true
    const result=await mutateCloud(who?'/profile':note?'/memories':'/tasks',{method:who||data.id?'PATCH':'POST',body:data,summary:who?'Editar perfil':note?'Editar recuerdo':'Guardar tarea',successMsg:'Guardado en tu memoria.'})
-   if(result.ok)closeDialog()
-   else{btn.disabled=false;errorInDialog(result.error)}
+   if(form.isConnected&&(result.ok||result.persisted))closeDialog()
+   else if(form.isConnected){btn.disabled=false;errorInDialog(result.error)}
  })
 }
 
@@ -504,12 +528,13 @@ export function cloudProjects({state:s,icon,esc}){
    }).join('')}</div>`:`<p class="noitems">Sin avances registrados el ${esc(pickedDay)}. Usa «Registrar avance» para anotar diseño, reuniones o investigación sin commit.</p>`}
  </section>
  <div class="rowz"><label class="zfind">${icon('search')}<input id="find-recall" type="search" aria-label="Buscar un proyecto" placeholder="Buscar un proyecto"></label>
- <button class="btn" data-action="view" data-view="all">${icon('hard-drive')} Abrir fichas locales</button></div>
+ <button class="btn" data-z="project-tasks">${icon('square-check-big')} Ver tareas</button></div>
  <div class="zfields">${list.map(p=>{
    const st=projectStatus(p.status,p.archived===true)
    const langCls=cloudLangClass[p.primary_language]||''
    const langLabel=p.primary_language||'Proyecto'
    const openTasks=(s.tasks||[]).filter(t=>t.project_id===p.id&&openTask(t))
+   const noteCount=s.memories.filter(m=>m.project_id===p.id).length
    const pToday=dayLog.filter(r=>r.project_id===p.id)
    const pLast=(s.daily_activity||[]).find(r=>r.project_id===p.id)
    const pDels=(s.delegated_tasks||[]).filter(d=>d.project_id===p.id&&d.status!=='cancelada')
@@ -523,11 +548,12 @@ export function cloudProjects({state:s,icon,esc}){
      <div class="cloud-details">
        <small><b>Hoy:</b> ${pToday.length?esc(pToday.length+' registro(s)'):'Sin registro'}</small>
        <small><b>Último avance:</b> ${pLast?esc(formatLocalDateTime(pLast.occurred_at,tz)):(p.last_github_activity?esc(formatLocalDateTime(p.last_github_activity,tz)):'Sin datos')}</small>
-       <small><b>Pendientes:</b> ${openTasks.length}${pDels.length?` · <b>Agentes:</b> ${pDels.length}`:''}</small>
+       <small><button class="linkz" data-z="project-tasks" data-project="${esc(p.id)}">${openTasks.length} ${openTasks.length===1?'pendiente':'pendientes'}</button> · <button class="linkz" data-z="project-notes" data-project="${esc(p.id)}">${noteCount} ${noteCount===1?'nota':'notas'}</button>${pDels.length?` · <b>Agentes:</b> ${pDels.length}`:''}</small>
        ${nextStep?`<small><b>Siguiente paso:</b> ${esc(nextStep)}</small>`:''}
      </div>
      <div class="quick-row lower">
        <button class="linkz" data-z="new-task" data-project="${esc(p.id)}">${icon('plus')} Tarea</button>
+       <button class="linkz" data-orch="new-memory" data-project="${esc(p.id)}">${icon('sticky-note')} Nota</button>
        <button class="linkz" data-orch="log-progress" data-project="${esc(p.id)}">${icon('activity')} Avance</button>
      </div>
    </div>
