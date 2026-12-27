@@ -1,7 +1,7 @@
 import { projectFor, pickerOptions, showImport } from './nube.js?v=1'
-import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=23'
-import { home, personalTasks, identity, remember, remindersView, aiUpdatesView, cloudProjects, focusState, wirePersonal, openPersonalDetailByRef, OPEN_DETAIL_KEY } from './personal.js?v=18'
-import { buildLookupBundle, isPersonalEvent, isPersonalReminder, isPersonalTask } from './personal-filter.js?v=2'
+import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=24'
+import { home, personalTasks, identity, remember, remindersView, aiUpdatesView, cloudProjects, focusState, wirePersonal, openPersonalDetailByRef, OPEN_DETAIL_KEY } from './personal.js?v=19'
+import { buildLookupBundle, isPersonalEvent, isPersonalReminder, isPersonalTask } from './personal-filter.js?v=3'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
 import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
 
@@ -22,14 +22,15 @@ import {
   loginOwnerSession,
   logoutOwnerSession,
   savePendingOps,
-} from './orchestrator-store.js?v=18'
+} from './orchestrator-store.js?v=19'
 import {
   renderAgendaView,
   renderAICenterView,
-  renderNotificationsView,
-  renderAutomationsView,
   renderSettingsView,
-} from './control-views.js?v=20'
+} from './control-views.js?v=21'
+import { renderAutomationsCenter } from './automations-views.js?v=2'
+import { renderNotificationsCenter } from './notifications-views.js?v=1'
+import { wireAutomationsAndNotifications } from './automations-wire.js?v=1'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
@@ -176,7 +177,7 @@ function age(date) {
 }
 
 function nav() {
-  const unread = orchState.notifications.filter(n => !n.read).length
+  const unread = orchState.notifications.filter(n => !n.read && !n.archived_at && !n.deleted_at).length
   const unreadAi = (orchState.ai_updates || []).filter(u => !u.owner_read_at).length
   const lookups = buildLookupBundle(orchState)
   const activePersonalReminders = orchState.loaded_from_cloud
@@ -285,7 +286,7 @@ function render() {
     $('#title').textContent = secTitle
     $('#subtitle').textContent = secSubtitle
     $('#section').textContent = secTitle
-    $('#total').textContent = section === 'dashboard' ? orchState.catalog.length : section === 'notifications' ? orchState.notifications.length : ''
+    $('#total').textContent = section === 'dashboard' ? orchState.catalog.length : section === 'notifications' ? orchState.notifications.filter(n => !n.archived_at && !n.deleted_at).length : ''
     $('#total').hidden = !$('#total').textContent
     document.title = secTitle + ' · Zafiro'
     const ctx = currentContext()
@@ -300,8 +301,8 @@ function render() {
       agenda: renderAgendaView,
       'ai-center': renderAICenterView,
       memory: remember,
-      notifications: renderNotificationsView,
-      automations: renderAutomationsView,
+      notifications: renderNotificationsCenter,
+      automations: renderAutomationsCenter,
       settings: renderSettingsView,
     }
     $('#orch-panel').innerHTML = (viewsMap[section] || home)(ctx)
@@ -1639,6 +1640,7 @@ window.addEventListener('online', () => {
 })
 
 wirePersonal({context:currentContext,render,compact,closeDialog,mutateCloud,announce,errorInDialog,switchSection,refreshCloud,confirmAction})
+wireAutomationsAndNotifications({render,mutateCloud,announce,confirmAction,refreshCloud})
 function checkSession(){
  if (!orchState.loaded_from_cloud) return
  if (!hasActiveOwnerSession()){

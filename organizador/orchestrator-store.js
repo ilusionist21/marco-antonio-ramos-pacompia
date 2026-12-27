@@ -59,6 +59,38 @@ export const WATCH_STATUS_LABELS = {
   needs_intervention: 'Requiere intervención',
 }
 
+export const AUTOMATION_STATUS_META = {
+  active: { label: 'Activa', cls: 'st-active' },
+  running: { label: 'En ejecución', cls: 'st-running' },
+  waiting: { label: 'Esperando condición', cls: 'st-waiting' },
+  paused: { label: 'Pausada', cls: 'st-paused' },
+  error: { label: 'Error', cls: 'st-error' },
+  unconfigured: { label: 'Sin configurar', cls: 'st-unconfigured' },
+}
+
+export const NOTIFICATION_CATEGORIES = {
+  ai_update: { label: 'Inteligencia artificial', icon: 'sparkles' },
+  projects: { label: 'Proyectos', icon: 'folders' },
+  agenda: { label: 'Agenda', icon: 'calendar' },
+  tasks: { label: 'Tareas', icon: 'square-check-big' },
+  reminders: { label: 'Recordatorios', icon: 'bell' },
+  web_watch: { label: 'Vigilancias web', icon: 'globe' },
+  automation: { label: 'Automatizaciones', icon: 'zap' },
+  system: { label: 'Sistema', icon: 'settings' },
+}
+
+export function mapNotificationCategory(raw) {
+  const c = String(raw || '').toLowerCase()
+  if (NOTIFICATION_CATEGORIES[c]) return c
+  if (c === 'github') return 'projects'
+  if (c === 'watch') return 'web_watch'
+  if (c === 'proactive' || c === 'briefing' || c === 'review' || c === 'report') return 'automation'
+  if (c === 'calendar' || c === 'meeting') return 'agenda'
+  if (c === 'reminder') return 'reminders'
+  if (c === 'task') return 'tasks'
+  return 'system'
+}
+
 export const AI_UPDATE_TYPE_LABELS = {
   new_conversation: 'Conversación nueva',
   thread_reply: 'Respuesta en hilo',
@@ -338,6 +370,23 @@ export function resolveApiUrl(path, method = 'GET') {
   if (isPersonalCrud) {
     return ORCH_ENDPOINT.replace(/orchestrator-api$/, 'zafiro-personal-crud') + path
   }
+  const isAutomationsFn =
+    cleanPath === '/overview-extra' ||
+    cleanPath === '/automations' ||
+    cleanPath.startsWith('/automations/') ||
+    cleanPath === '/maintenance' ||
+    cleanPath.startsWith('/maintenance/') ||
+    (cleanPath === '/notifications' && (m === 'GET' || m === 'PATCH' || m === 'DELETE'))
+  if (isAutomationsFn) {
+    return ORCH_ENDPOINT.replace(/orchestrator-api$/, 'zafiro-automations') + path
+  }
+  const isWatchesFn =
+    cleanPath === '/sources' ||
+    cleanPath === '/watches' ||
+    cleanPath.startsWith('/watches/')
+  if (isWatchesFn) {
+    return ORCH_ENDPOINT.replace(/orchestrator-api$/, 'zafiro-watches') + path
+  }
   return ORCH_ENDPOINT + path
 }
 
@@ -386,7 +435,18 @@ export async function apiRequest(path, { method = 'GET', body } = {}) {
 export async function fetchCloudOverview() {
   if (!hasActiveOwnerSession()) return { ok: false, reason: 'unauthenticated' }
   try {
-    const data = await apiRequest('/overview')
+    const [baseRes, extraRes] = await Promise.allSettled([
+      apiRequest('/overview'),
+      apiRequest('/overview-extra'),
+    ])
+    if (baseRes.status !== 'fulfilled') {
+      const err = baseRes.reason
+      return { ok: false, reason: err?.code || (err?.isOffline ? 'offline' : 'error'), error: err?.message }
+    }
+    const data = { ...baseRes.value }
+    if (extraRes.status === 'fulfilled' && extraRes.value?.ok) {
+      data._extra = extraRes.value
+    }
     return { ok: true, data }
   } catch (err) {
     return { ok: false, reason: err.code || (err.isOffline ? 'offline' : 'error'), error: err.message }
@@ -517,25 +577,61 @@ export function applyCloudOverview(cloud, pendingOps = []) {
       decided_at: d.decided_at,
     })),
     summaries: cloud.conversation_summaries || [],
-    notifications: (cloud.notifications || []).map(n => ({
+    notifications: ((cloud._extra?.notifications) || (cloud.notifications || [])).map(n => ({
       id: n.id,
-      category: n.category,
-      priority: n.priority,
+      category: mapNotificationCategory(n.category),
+      raw_category: n.category,
+      priority: n.priority || 'normal',
       title: n.title,
       body: n.body,
+      action_url: n.action_url || '',
+      source_agent: n.source_agent || 'zafiro',
+      source_label: n.source_label || 'Zafiro',
       read: Boolean(n.read_at),
+      read_at: n.read_at || null,
+      archived_at: n.archived_at || null,
+      deleted_at: n.deleted_at || null,
       created_at: n.created_at,
     })),
-    automations: (cloud.automations || []).map(a => ({
+    notification_counts: cloud._extra?.notification_counts || null,
+    automations: ((cloud._extra?.automations) || (cloud.automations || [])).map(a => ({
+      ...a,
       id: a.id,
       name: a.name,
+      description: a.description || '',
       when: a.trigger_event,
-      then: Array.isArray(a.actions) ? a.actions.join(', ') : String(a.description || ''),
+      trigger_event: a.trigger_event,
+      trigger_kind: a.trigger_kind || 'event',
+      conditions: a.conditions || {},
+      schedule_spec: a.schedule_spec || {},
+      notify_channel: a.notify_channel || 'panel',
+      then: a.description || (Array.isArray(a.actions) ? a.actions.map(x => (typeof x === 'string' ? x : x?.type || '')).filter(Boolean).join(', ') : ''),
       enabled: Boolean(a.enabled),
+      status: a.status || (a.enabled ? 'active' : 'paused'),
       runs: a.run_count ?? 0,
+      run_count: a.run_count ?? 0,
+      last_run_at: a.last_run_at || null,
+      next_run_at: a.next_run_at || null,
+      last_error: a.last_error || '',
+      is_system: Boolean(a.is_system),
+      deleted_at: a.deleted_at || null,
     })),
-    jobs: cloud.scheduled_jobs || [],
-    job_runs: cloud.job_runs || [],
+    automations_trash: cloud._extra?.automations_trash || [],
+    automation_runs: cloud._extra?.automation_runs || [],
+    allowed_triggers: cloud._extra?.allowed_triggers || [],
+    maintenance_policy: cloud._extra?.maintenance_policy || {
+      id: 'primary',
+      enabled: false,
+      notifications_trash_days: 30,
+      automation_runs_days: 30,
+      watch_results_days: 90,
+      temp_audio_immediate: true,
+    },
+    watch_worker_ready: typeof cloud._extra?.watch_worker_ready === 'boolean'
+      ? cloud._extra.watch_worker_ready
+      : (typeof cloud.watch_worker_ready === 'boolean' ? cloud.watch_worker_ready : false),
+    jobs: cloud._extra?.scheduled_jobs || cloud.scheduled_jobs || [],
+    job_runs: cloud._extra?.job_runs || cloud.job_runs || [],
     daily_plans: cloud.daily_plans || [],
     weekly_plans: cloud.weekly_plans || [],
     integrations: (cloud.integrations || []).map(i => ({
@@ -551,9 +647,9 @@ export function applyCloudOverview(cloud, pendingOps = []) {
     activity_reliable_from: cloud.activity_reliable_from || null,
     delegated_tasks: cloud.delegated_tasks || [],
     external_agent_reports: cloud.external_agent_reports || [],
-    saved_sources: cloud.saved_sources || [],
-    web_watches: cloud.web_watches || [],
-    web_watch_results: cloud.web_watch_results || [],
+    saved_sources: cloud._extra?.saved_sources || cloud.saved_sources || [],
+    web_watches: cloud._extra?.web_watches || cloud.web_watches || [],
+    web_watch_results: cloud._extra?.web_watch_results || cloud.web_watch_results || [],
     web_watch_runs: cloud.web_watch_runs || [],
     ai_updates: cloud.ai_updates || [],
     ai_updates_summary: cloud.ai_updates_summary || null,

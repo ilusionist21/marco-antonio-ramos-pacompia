@@ -1,5 +1,5 @@
 import {pickerOptions} from './nube.js?v=1'
-import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS,AI_UPDATE_TYPE_LABELS,AI_UPDATE_WA_LABELS} from './orchestrator-store.js?v=18'
+import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS,AI_UPDATE_TYPE_LABELS,AI_UPDATE_WA_LABELS} from './orchestrator-store.js?v=19'
 import {
   addDaysIso,
   buildLookupBundle,
@@ -12,7 +12,7 @@ import {
   isPersonalReminder,
   isPersonalTask,
   isProfileMemory,
-} from './personal-filter.js?v=2'
+} from './personal-filter.js?v=3'
 import {cover,projectStatus} from './datos.js?v=8'
 
 const cloudLangClass={Python:'python',HTML:'html',JavaScript:'javascript',CSS:'css',TypeScript:'typescript'}
