@@ -1,12 +1,14 @@
-import {calendar, focusState} from './personal.js?v=17'
+import {calendar, focusState} from './personal.js?v=18'
 import {
+  ALL_DAY_HOURS,
+  buildLookupBundle,
   buildPersonalAgendaEntries,
-  buildTaskLookup,
   entriesOnDay,
   filterAgendaEntries,
+  getWeekDays,
   isPersonalEvent,
   isPersonalReminder,
-} from './personal-filter.js?v=1'
+} from './personal-filter.js?v=2'
 import {
   DEFAULT_TIMEZONE,
   INTEGRATION_STATUS_LABELS,
@@ -16,10 +18,9 @@ import {
   detectLocalConflicts,
   formatLocalDateTime,
   formatLocalTime,
-  getEventBounds,
   getOwnerSession,
   localDateString,
-} from './orchestrator-store.js?v=17'
+} from './orchestrator-store.js?v=18'
 
 function renderAuthBanner(state, esc, icon) {
   const sess = getOwnerSession()
@@ -79,29 +80,36 @@ function renderAgendaChip(entry, tz, esc, icon) {
 export function renderAgendaView({ state, projects, agendaMode = 'monthly', esc, icon }) {
   const tz = state.profile.timezone || DEFAULT_TIMEZONE
   const today = localDateString(new Date(), tz)
-  const taskById = buildTaskLookup(state.tasks)
-  const personalEventsOnly = (state.loaded_from_cloud ? state.calendar_events : []).filter(e => isPersonalEvent(e, taskById))
+  const selectedDay = focusState.day || today
+  focusState.day = selectedDay
+  const lookups = buildLookupBundle(state)
+  const personalEventsOnly = (state.loaded_from_cloud ? state.calendar_events : []).filter(e => isPersonalEvent(e, lookups))
   const conflicts = detectLocalConflicts(personalEventsOnly)
   const personalEntries = filterAgendaEntries(buildPersonalAgendaEntries(state, tz), focusState.agendaSearch)
   const personalActiveReminders = (state.loaded_from_cloud ? state.reminders : []).filter(
-    r => isPersonalReminder(r, taskById) && ['pending', 'processing', 'failed', 'snoozed'].includes(r.status)
+    r => isPersonalReminder(r, lookups) && ['pending', 'processing', 'failed', 'snoozed'].includes(r.status)
   )
-  const hours = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00']
   const disabledAttr = state.loaded_from_cloud ? '' : 'disabled'
+  const searchHtml = `<label class="zfind agenda-search">${icon('search')}<input type="search" id="agenda-search" value="${esc(focusState.agendaSearch)}" placeholder="Buscar en mi agenda personal…" aria-label="Buscar en mi agenda personal"></label>`
 
   let calendarHtml = ''
   if (agendaMode === 'daily') {
-    const todayEntries = entriesOnDay(personalEntries, today)
-    const allDay = todayEntries.filter(e => e.allDay)
-    const searchHtml = `<label class="zfind agenda-search">${icon('search')}<input type="search" id="agenda-search" value="${esc(focusState.agendaSearch)}" placeholder="Buscar en mi agenda personal…" aria-label="Buscar en mi agenda personal"></label>`
+    const dayEntries = entriesOnDay(personalEntries, selectedDay)
+    const ongoingOrAllDay = dayEntries.filter(e => e.allDay || e.day < selectedDay)
     calendarHtml = `
+      <div class="calnav daily-nav" style="margin-bottom:12px">
+        <button type="button" data-z="day-step" data-delta="-1" aria-label="Día anterior">${icon('chevron-left')}</button>
+        <button type="button" data-z="today">Hoy</button>
+        <button type="button" data-z="day-step" data-delta="1" aria-label="Día siguiente">${icon('chevron-right')}</button>
+        <strong style="margin-left:8px;font-size:14px">${esc(selectedDay)}</strong>
+      </div>
       ${searchHtml}
-      ${allDay.length ? `<div class="all-day-row"><span class="hour-col">Día</span><div class="slot-body">${allDay.map(e => renderAgendaChip(e, tz, esc, icon)).join('')}</div></div>` : ''}
+      ${ongoingOrAllDay.length ? `<div class="all-day-row ongoing-row"><span class="hour-col">En curso</span><div class="slot-body">${ongoingOrAllDay.map(e => renderAgendaChip(e, tz, esc, icon)).join('')}</div></div>` : ''}
       <div class="schedule-slots">
-        ${hours.map(h => {
+        ${ALL_DAY_HOURS.map(h => {
           const hh = h.slice(0, 2)
-          const slotEntries = todayEntries.filter(e => !e.allDay && formatLocalTime(e.when, tz).slice(0, 2) === hh)
-          return `<div class="time-row" data-drop-hour="${h}">
+          const slotEntries = dayEntries.filter(e => !e.allDay && e.day === selectedDay && formatLocalTime(e.when, tz).slice(0, 2) === hh)
+          return `<div class="time-row" data-drop-date="${esc(selectedDay)}" data-drop-hour="${h}">
             <span class="hour-col">${h}</span>
             <div class="slot-body">
               ${slotEntries.map(e => renderAgendaChip(e, tz, esc, icon)).join('') || '<span class="slot-empty">Disponible</span>'}
@@ -110,14 +118,20 @@ export function renderAgendaView({ state, projects, agendaMode = 'monthly', esc,
         }).join('')}
       </div>`
   } else if (agendaMode === 'weekly') {
-    const baseMs = Date.parse(`${today}T12:00:00Z`)
-    const days = Array.from({ length: 7 }, (_, i) => localDateString(new Date(baseMs + i * 86400000), tz))
-    const searchHtml = `<label class="zfind agenda-search">${icon('search')}<input type="search" id="agenda-search" value="${esc(focusState.agendaSearch)}" placeholder="Buscar en mi agenda personal…" aria-label="Buscar en mi agenda personal"></label>`
-    calendarHtml = `${searchHtml}<div class="week-grid">
+    const days = getWeekDays(selectedDay)
+    calendarHtml = `
+      <div class="calnav daily-nav" style="margin-bottom:12px">
+        <button type="button" data-z="week-step" data-delta="-7" aria-label="Semana anterior">${icon('chevron-left')}</button>
+        <button type="button" data-z="today">Hoy</button>
+        <button type="button" data-z="week-step" data-delta="7" aria-label="Semana siguiente">${icon('chevron-right')}</button>
+        <strong style="margin-left:8px;font-size:14px">${esc(days[0])} – ${esc(days[6])}</strong>
+      </div>
+      ${searchHtml}
+      <div class="week-grid">
       ${days.map(d => {
         const list = entriesOnDay(personalEntries, d)
-        return `<div class="day-col">
-          <header><strong>${esc(d)}</strong><span>${list.length}</span></header>
+        return `<div class="day-col ${d === selectedDay ? 'is-selected-day' : ''}">
+          <header><button type="button" class="linkz" data-z="day" data-id="${esc(d)}"><strong>${esc(d)}</strong></button><span>${list.length}</span></header>
           <div class="slot-body">${list.map(e => renderAgendaChip(e, tz, esc, icon)).join('') || '<span class="slot-empty">Libre</span>'}</div>
         </div>`
       }).join('')}
@@ -153,7 +167,7 @@ export function renderAgendaView({ state, projects, agendaMode = 'monthly', esc,
     <div class="orch-grid">
       <article class="orch-card span-2">
         <div class="card-head">
-          <h3>Agenda personal (${esc(agendaMode === 'daily' ? `Hoy ${today} · ${tz}` : agendaMode === 'weekly' ? `Próximos 7 días · ${tz}` : tz)})</h3>
+          <h3>Agenda personal (${esc(agendaMode === 'daily' ? `${selectedDay} · ${tz}` : agendaMode === 'weekly' ? `Semana de ${selectedDay} · ${tz}` : tz)})</h3>
           <span class="muted">Solo compromisos personales</span>
         </div>
         ${calendarHtml}

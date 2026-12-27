@@ -1,17 +1,18 @@
 import {pickerOptions} from './nube.js?v=1'
-import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS,AI_UPDATE_TYPE_LABELS,AI_UPDATE_WA_LABELS} from './orchestrator-store.js?v=17'
+import {localDateString,formatLocalTime,formatLocalDateTime,localInputToIso,DELEGATION_STATUS_LABELS,AI_UPDATE_TYPE_LABELS,AI_UPDATE_WA_LABELS} from './orchestrator-store.js?v=18'
 import {
+  addDaysIso,
+  buildLookupBundle,
   buildPersonalAgendaEntries,
-  buildTaskLookup,
   entriesOnDay,
   filterAgendaEntries,
   findAgendaEntry,
+  hasProjectRelation,
   isPersonalNote,
   isPersonalReminder,
   isPersonalTask,
   isProfileMemory,
-  isProjectProvenance,
-} from './personal-filter.js?v=1'
+} from './personal-filter.js?v=2'
 import {cover,projectStatus} from './datos.js?v=8'
 
 const cloudLangClass={Python:'python',HTML:'html',JavaScript:'javascript',CSS:'css',TypeScript:'typescript'}
@@ -39,6 +40,7 @@ const REMINDER_STATUS_META={
 const SOURCE_LABELS={manual:'Manual',github:'GitHub',task:'Tarea',decision:'Decisión',memory:'Memoria',external_agent:'Agente externo',watch:'Vigilancia',zafiro:'Zafiro'}
 export const focusState={day:'',agendaSearch:'',filter:'all',search:'',taskFilter:'open',taskProject:'',noteProject:'',reminderFilter:'active',delegateFilter:'all',projDay:'',aiuAgent:'all',aiuDate:'',aiuProject:'',aiuGroup:true}
 
+export const OPEN_DETAIL_KEY = 'marco:organizador:proyectos:v1:open-detail:v1'
 export function moveMonth(value) {
   const [y,m]=focusState.day.split('-').map(Number)
   focusState.day=new Date(Date.UTC(y,m-1+value,1,12)).toISOString().slice(0,10)
@@ -337,11 +339,11 @@ export function home(ctx){
  const h=Number(new Intl.DateTimeFormat('es-PE',{timeZone:tz,hour:'2-digit',hourCycle:'h23'}).format(now))
  const greet=h<12?'Buenos días':h<19?'Buenas tardes':'Buenas noches'
  const name=s.profile.full_name?.split(' ')[0]||'Marco'
- const personalOpen=(s.tasks||[]).filter(t=>isPersonalTask(t)&&openTask(t))
+ const lookups=buildLookupBundle(s)
+ const personalOpen=(s.tasks||[]).filter(t=>isPersonalTask(t,lookups)&&openTask(t))
  const personalEntries=buildPersonalAgendaEntries(s,tz)
  const todayEntries=entriesOnDay(personalEntries,day)
- const taskById=buildTaskLookup(s.tasks)
- const activeReminders=(s.reminders||[]).filter(r=>isPersonalReminder(r,taskById)&&['pending','processing','failed'].includes(r.status)).slice(0,4)
+ const activeReminders=(s.reminders||[]).filter(r=>isPersonalReminder(r,lookups)&&['pending','processing','failed'].includes(r.status)).slice(0,4)
  const unreadUpdates=(s.ai_updates||[]).filter(u=>!u.owner_read_at).length
  const activeDelegations=(s.delegated_tasks||[]).filter(d=>!['cancelada','entregada'].includes(d.status)||!d.owner_reviewed).length
  return `<section class="welcome">${waveArt}
@@ -384,12 +386,13 @@ export function personalTasks(ctx){
  const {state:s,icon,esc}=ctx
  if(!s.loaded_from_cloud)return lockCard(icon,'Tus tareas personales','Consulta lo pendiente y guarda fechas que también puedan ver tus asistentes.')
  const filter=focusState.taskFilter, project=focusState.taskProject||''
+ const lookups=buildLookupBundle(s)
  const projObj=project&&project!=='personal'?(s.catalog||[]).find(p=>p.id===project):null
  const scoped=Boolean(projObj)
  const arr=(s.tasks||[]).filter(t=>{
    if(t.status==='cancelled')return false
    if(scoped){if(t.project_id!==projObj.id)return false}
-   else if(!isPersonalTask(t))return false
+   else if(!isPersonalTask(t,lookups))return false
    return filter==='all'||(filter==='open'?openTask(t):t.status==='done')
  })
  return `${scoped?`<div class="scope-banner">${icon('folders')}<span>Tareas del proyecto <strong>${esc(projObj.name)}</strong></span><button type="button" class="btn" data-z="clear-task-scope">Volver a personales</button></div>`:''}
@@ -442,9 +445,9 @@ export function remindersView(ctx){
  const {state:s,icon,esc}=ctx
  if(!s.loaded_from_cloud)return lockCard(icon,'Tus recordatorios','Inicia sesión para programar, editar y cancelar tus avisos personales.')
  const tz=s.profile.timezone||'America/Lima'
- const taskById=buildTaskLookup(s.tasks)
+ const lookups=buildLookupBundle(s)
  const filter=focusState.reminderFilter||'active'
- const allPersonal=(s.reminders||[]).filter(r=>!isProjectProvenance(r,taskById))
+ const allPersonal=(s.reminders||[]).filter(r=>!hasProjectRelation(r,lookups))
  const list=allPersonal.filter(r=>{
    if(filter==='all')return true
    if(filter==='history')return ['sent','delivered','cancelled','dismissed'].includes(r.status)
@@ -476,12 +479,61 @@ export function remindersView(ctx){
  </section>`
 }
 
+export function openPersonalDetailByRef(type, id, ctx, compact, announce) {
+  const { state: s, icon, esc } = ctx
+  if (!s.loaded_from_cloud) return false
+  const tz = s.profile.timezone || 'America/Lima'
+  const lookups = buildLookupBundle(s)
+  const normType = type === 'task' ? 'due' : type
+  if (normType === 'event' || normType === 'due' || normType === 'reminder') {
+    const agendaEntry = findAgendaEntry(buildPersonalAgendaEntries(s, tz), normType, id)
+    if (agendaEntry) {
+      const evRaw = agendaEntry.type === 'event' ? (s.calendar_events || []).find(r => String(r.id) === String(agendaEntry.id)) : null
+      const remRaw = agendaEntry.type === 'reminder' ? (s.reminders || []).find(r => String(r.id) === String(agendaEntry.id)) : null
+      const taskRaw = agendaEntry.type === 'due' ? (s.tasks || []).find(r => String(r.id) === String(agendaEntry.id)) : null
+      const timeInfo = agendaEntry.allDay ? 'Todo el día' : `${formatLocalTime(agendaEntry.when, tz)}${evRaw ? ' – ' + formatLocalTime(evRaw.end_at, tz) : ''}`
+      let actions = ''
+      if (agendaEntry.type === 'event' && evRaw) {
+        actions = `<button class="btn primary" data-z="edit-event" data-id="${esc(evRaw.id)}">${icon('pencil')} Editar o reprogramar</button><button class="btn" data-z="cancel-event" data-id="${esc(evRaw.id)}">Cancelar cita</button>`
+      } else if (agendaEntry.type === 'reminder' && remRaw) {
+        const locked = Boolean(remRaw.send_started_at) || ['sent', 'delivered'].includes(remRaw.status)
+        actions = !locked ? `<button class="btn primary" data-z="edit-reminder" data-id="${esc(remRaw.id)}">${icon('pencil')} Editar o reprogramar</button><button class="btn" data-z="cancel-reminder" data-id="${esc(remRaw.id)}">Cancelar recordatorio</button>` : ''
+      } else if (agendaEntry.type === 'due' && taskRaw) {
+        actions = `<button class="btn primary" data-z="toggle" data-id="${esc(taskRaw.id)}">${icon('check')} Completar</button><button class="btn" data-z="edit-task" data-id="${esc(taskRaw.id)}">${icon('pencil')} Editar</button><button class="btn" data-z="del-task" data-id="${esc(taskRaw.id)}">Retirar</button>`
+      }
+      compact(esc(kind[agendaEntry.type] || 'Detalle'), `<div class="zdetail"><h3>${esc(agendaEntry.title)}</h3><p>${monthName(agendaEntry.day, { day: 'numeric', month: 'long', year: 'numeric' })} · ${esc(timeInfo)} (${esc(tz)})</p>${agendaEntry.info ? `<p class="zbody">${esc(agendaEntry.info)}</p>` : ''}<div class="quick-row lower">${actions}</div></div>`)
+      return true
+    }
+    if (normType === 'due') {
+      const taskRaw = (s.tasks || []).find(t => String(t.id) === String(id) && isPersonalTask(t, lookups))
+      if (taskRaw) {
+        const dueTxt = taskRaw.due_at ? formatLocalDateTime(taskRaw.due_at, tz) : 'Sin fecha'
+        compact('Tarea', `<div class="zdetail"><h3>${esc(taskRaw.title)}</h3><p>${esc(dueTxt)}</p>${taskRaw.description ? `<p class="zbody">${esc(taskRaw.description)}</p>` : ''}<div class="quick-row lower"><button class="btn primary" data-z="toggle" data-id="${esc(taskRaw.id)}">${icon('check')} ${taskRaw.status === 'done' ? 'Reabrir' : 'Completar'}</button><button class="btn" data-z="edit-task" data-id="${esc(taskRaw.id)}">${icon('pencil')} Editar</button><button class="btn" data-z="del-task" data-id="${esc(taskRaw.id)}">Retirar</button></div></div>`)
+        return true
+      }
+    }
+  }
+  if (typeof announce === 'function') announce('Ese elemento ya no está disponible en tu agenda.', 'info')
+  return false
+}
+
 export function wirePersonal({context,render,compact,closeDialog,mutateCloud,announce,errorInDialog,switchSection,confirmAction}){
  const askLogin=()=>document.querySelector('#account').click()
  const active=()=>context().state.loaded_from_cloud
  const showForm=(title,id,body)=>{compact(title,`<form class="settings-form" id="${id}">${body}<button class="btn primary" type="submit">Guardar</button></form>`)}
  const find=(list,id)=>(list||[]).find(r=>String(r.id)===String(id))
  const inFlight=new Set()
+
+ window.ZafiroOpenDetail = (type, id) => {
+   if (!type || !id) return
+   const ctx = context()
+   if (!ctx.state.loaded_from_cloud) {
+     try { sessionStorage.setItem(OPEN_DETAIL_KEY, JSON.stringify({ type: String(type), id: String(id) })) } catch {}
+     return
+   }
+   try { sessionStorage.removeItem(OPEN_DETAIL_KEY) } catch {}
+   openPersonalDetailByRef(String(type), String(id), ctx, compact, announce)
+ }
 
  const confirmHelper=async(opts)=>{
    if(typeof confirmAction==='function')return confirmAction(opts)
@@ -536,6 +588,7 @@ export function wirePersonal({context,render,compact,closeDialog,mutateCloud,ann
   const redraw=()=>{render();document.querySelector('.datez[aria-pressed=true]')?.focus({preventScroll:true})}
 
   if(z==='today'||z==='day'){focusState.day=id||today;redraw();if(z==='day'&&matchMedia('(max-width:730px)').matches)document.querySelector('.dayz')?.scrollIntoView({block:'nearest'});return}
+  if(z==='day-step'||z==='week-step'){const delta=Number(target.dataset.delta||0);if(Number.isFinite(delta)&&delta!==0){focusState.day=addDaysIso(selectedDay,delta);render()}return}
   if(z==='prev'||z==='next'){moveMonth(z==='next'?1:-1);return redraw()}
   if(z==='reveal'){focusState.day=id;switchSection('agenda');return}
   if(z==='clear-task-scope'){focusState.taskProject='';return render()}
@@ -557,24 +610,7 @@ export function wirePersonal({context,render,compact,closeDialog,mutateCloud,ann
   if(z==='proj-day-today'){focusState.projDay=today;return render()}
 
   if(z==='detail'){
-   const eType=target.dataset.entryType
-   const eId=target.dataset.entryId
-   const e=findAgendaEntry(buildPersonalAgendaEntries(s,tz),eType,eId)
-   if(!e)return
-   const evRaw=e.type==='event'?find(s.calendar_events,e.id):null
-   const remRaw=e.type==='reminder'?find(s.reminders,e.id):null
-   const taskRaw=e.type==='due'?find(s.tasks,e.id):null
-   const timeInfo=e.allDay?'Todo el día':`${formatLocalTime(e.when,tz)}${evRaw?' – '+formatLocalTime(evRaw.end_at,tz):''}`
-   let actions=''
-   if(e.type==='event'&&evRaw){
-     actions=`<button class="btn primary" data-z="edit-event" data-id="${esc(evRaw.id)}">${icon('pencil')} Editar o reprogramar</button><button class="btn" data-z="cancel-event" data-id="${esc(evRaw.id)}">Cancelar cita</button>`
-   }else if(e.type==='reminder'&&remRaw){
-     const locked=Boolean(remRaw.send_started_at)||['sent','delivered'].includes(remRaw.status)
-     actions=!locked?`<button class="btn primary" data-z="edit-reminder" data-id="${esc(remRaw.id)}">${icon('pencil')} Editar o reprogramar</button><button class="btn" data-z="cancel-reminder" data-id="${esc(remRaw.id)}">Cancelar recordatorio</button>`:''
-   }else if(e.type==='due'&&taskRaw){
-     actions=`<button class="btn primary" data-z="toggle" data-id="${esc(taskRaw.id)}">${icon('check')} Completar</button><button class="btn" data-z="edit-task" data-id="${esc(taskRaw.id)}">${icon('pencil')} Editar</button><button class="btn" data-z="del-task" data-id="${esc(taskRaw.id)}">Retirar</button>`
-   }
-   compact(esc(kind[e.type]||'Detalle'),`<div class="zdetail"><h3>${esc(e.title)}</h3><p>${monthName(e.day,{day:'numeric',month:'long',year:'numeric'})} · ${esc(timeInfo)} (${esc(tz)})</p>${e.info?`<p class="zbody">${esc(e.info)}</p>`:''}<div class="quick-row lower">${actions}</div></div>`)
+   openPersonalDetailByRef(target.dataset.entryType,target.dataset.entryId,ctx,compact,announce)
    return
   }
 

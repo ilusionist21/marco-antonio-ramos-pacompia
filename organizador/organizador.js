@@ -1,7 +1,7 @@
 import { projectFor, pickerOptions, showImport } from './nube.js?v=1'
-import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=22'
-import { home, personalTasks, identity, remember, remindersView, aiUpdatesView, cloudProjects, focusState, wirePersonal } from './personal.js?v=17'
-import { buildTaskLookup, isPersonalReminder, isPersonalTask } from './personal-filter.js?v=1'
+import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=23'
+import { home, personalTasks, identity, remember, remindersView, aiUpdatesView, cloudProjects, focusState, wirePersonal, openPersonalDetailByRef, OPEN_DETAIL_KEY } from './personal.js?v=18'
+import { buildLookupBundle, isPersonalEvent, isPersonalReminder, isPersonalTask } from './personal-filter.js?v=2'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
 import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
 
@@ -12,6 +12,7 @@ import {
   applyCloudOverview,
   computeProjectProgress,
   fetchCloudOverview,
+  formatLocalTime,
   getEventBounds,
   hasActiveOwnerSession,
   loadOrchestratorState,
@@ -21,14 +22,14 @@ import {
   loginOwnerSession,
   logoutOwnerSession,
   savePendingOps,
-} from './orchestrator-store.js?v=17'
+} from './orchestrator-store.js?v=18'
 import {
   renderAgendaView,
   renderAICenterView,
   renderNotificationsView,
   renderAutomationsView,
   renderSettingsView,
-} from './control-views.js?v=19'
+} from './control-views.js?v=20'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
@@ -177,9 +178,9 @@ function age(date) {
 function nav() {
   const unread = orchState.notifications.filter(n => !n.read).length
   const unreadAi = (orchState.ai_updates || []).filter(u => !u.owner_read_at).length
-  const taskById = buildTaskLookup(orchState.tasks)
+  const lookups = buildLookupBundle(orchState)
   const activePersonalReminders = orchState.loaded_from_cloud
-    ? (orchState.reminders || []).filter(r => isPersonalReminder(r, taskById) && ['pending', 'processing', 'failed', 'snoozed'].includes(r.status)).length
+    ? (orchState.reminders || []).filter(r => isPersonalReminder(r, lookups) && ['pending', 'processing', 'failed', 'snoozed'].includes(r.status)).length
     : ''
   const pool = orchState.gemini_pool
   const onlineAI = pool ? Number(pool.available_count ?? 0) : orchState.providers.filter(p => p.enabled && p.status === 'connected').length
@@ -189,7 +190,7 @@ function nav() {
     'ai-updates': unreadAi || '',
     reminders: activePersonalReminders || '',
     'ai-center': totalAI ? `${onlineAI}/${totalAI}` : '',
-    todo: orchState.loaded_from_cloud ? (orchState.tasks || []).filter(t => isPersonalTask(t) && !['done', 'cancelled'].includes(t.status)).length || '' : '',
+    todo: orchState.loaded_from_cloud ? (orchState.tasks || []).filter(t => isPersonalTask(t, lookups) && !['done', 'cancelled'].includes(t.status)).length || '' : '',
   }
   if (!orchState.loaded_from_cloud) orchCounts['ai-center']=''
   const system = new Set(['ai-updates','connections','ai-center','notifications','automations','settings'])
@@ -966,6 +967,16 @@ async function refreshCloud(showToast = false) {
   if (!hasActiveOwnerSession()) return false
   orchState = applyCloudOverview(res.data, currentPendingOps())
   render()
+  try {
+    const rawDetail = sessionStorage.getItem(OPEN_DETAIL_KEY)
+    if (rawDetail) {
+      sessionStorage.removeItem(OPEN_DETAIL_KEY)
+      const parsed = JSON.parse(rawDetail)
+      if (parsed?.type && parsed?.id) {
+        openPersonalDetailByRef(String(parsed.type), String(parsed.id), currentContext(), compact, announce)
+      }
+    }
+  } catch { /* ignore malformed bridge ref */ }
   if (showToast) announce('Estado actualizado desde Supabase.')
   return true
 }
@@ -974,6 +985,7 @@ async function mutateCloud(path, { method = 'POST', body, summary, successMsg })
   try {
     const data = await apiRequest(path, { method, body })
     await refreshCloud()
+    try { window.ZafiroAndroid?.onDataChanged?.() } catch { /* outside Android */ }
     if (successMsg) announce(successMsg, 'success')
     return { ok: true, data }
   } catch (err) {
@@ -1605,19 +1617,20 @@ document.addEventListener('drop', async event => {
   row.classList.remove('drag-over')
   const ev = orchState.calendar_events.find(x => x.id === draggedEventId)
   draggedEventId = null
-  if (!ev || !orchState.loaded_from_cloud) return
+  if (!ev || !orchState.loaded_from_cloud || !isPersonalEvent(ev, buildLookupBundle(orchState))) return
   const tz = orchState.profile.timezone || DEFAULT_TIMEZONE
   const b = getEventBounds(ev)
   const newHour = row.dataset.dropHour.slice(0, 2)
+  const origMin = formatLocalTime(b.start, tz).slice(3, 5) || '00'
   const durationMs = Math.max(30 * 60000, Date.parse(b.end) - Date.parse(b.start))
-  const datePart = localDateString(b.start, tz)
-  const newStartIso = localInputToIso(`${datePart}T${newHour}:00`, tz)
+  const datePart = row.dataset.dropDate || focusState.day || localDateString(b.start, tz)
+  const newStartIso = localInputToIso(`${datePart}T${newHour}:${origMin}`, tz)
   const newEndIso = new Date(Date.parse(newStartIso) + durationMs).toISOString()
   await mutateCloud('/calendar/events', {
     method: 'PATCH',
     body: { id: ev.id, start_at: newStartIso, end_at: newEndIso, status: ev.status },
     summary: `Reprogramar ${ev.title}`,
-    successMsg: `Bloque «${ev.title}» reprogramado a las ${newHour}:00 (${tz}).`,
+    successMsg: `Cita «${ev.title}» reprogramada al ${datePart} ${newHour}:${origMin} (${tz}).`,
   })
 })
 

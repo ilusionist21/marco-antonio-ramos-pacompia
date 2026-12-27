@@ -215,7 +215,7 @@ export function formatLocalTime(iso, timeZone = DEFAULT_TIMEZONE) {
     timeZone,
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
   }).format(d)
 }
 
@@ -280,6 +280,11 @@ export function clearOwnerSession() {
     sessionStorage.removeItem(SESSION_KEY)
   } catch {
     /* ignore */
+  }
+  try {
+    window.ZafiroAndroid?.onSessionCleared?.()
+  } catch {
+    /* ignore outside Android WebView */
   }
 }
 
@@ -465,12 +470,29 @@ export function applyCloudOverview(cloud, pendingOps = []) {
     agent_usage: cloud.agent_usage || [],
     calendar_events: (cloud.calendar_events || []).map(e => ({
       ...e,
+      project_id: e.project_id ?? null,
+      task_id: e.task_id ?? null,
+      source: e.source || 'panel',
+      source_type: e.source_type || '',
+      privacy_level: e.privacy_level || 'personal',
       start: e.start_at,
       end: e.end_at,
       project: e.project_id ? ((cloud.projects || []).find(p => p.id === e.project_id)?.name || 'Proyecto') : 'General',
     })),
-    reminders: cloud.reminders || [],
-    tasks: cloud.tasks || [],
+    reminders: (cloud.reminders || []).map(r => ({
+      ...r,
+      project_id: r.project_id ?? null,
+      task_id: r.task_id ?? null,
+      calendar_event_id: r.calendar_event_id ?? null,
+      privacy_level: r.privacy_level || 'personal',
+    })),
+    tasks: (cloud.tasks || []).map(t => ({
+      ...t,
+      project_id: t.project_id ?? null,
+      source: t.source || 'panel',
+      source_type: t.source_type || '',
+      privacy_level: t.privacy_level || 'personal',
+    })),
     memories: (cloud.memories || []).map(m => ({
       id: m.id,
       category: m.category,
