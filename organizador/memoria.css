@@ -375,7 +375,6 @@ progress.progress-track::-webkit-progress-value{background:var(--text)}
 .aiu-filters label{display:flex;flex-direction:column;gap:4px;font-size:.78rem;color:var(--muted)}
 .aiu-filters input[type=date],.aiu-filters select{min-height:36px;padding:6px 10px;border:1px solid var(--border);border-radius:10px;background:var(--control);color:var(--text)}
 .aiu-filters .aiu-check{flex-direction:row;align-items:center;gap:6px;min-height:36px;color:var(--text);cursor:pointer}
-.aiu-prefs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;margin:0 0 10px;border:1px dashed var(--border);border-radius:10px;background:var(--control)}
 .aiu-kpis{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .aiu-kpis span{padding:5px 10px;border:1px solid var(--border);border-radius:999px;font-size:.78rem;background:var(--control);white-space:nowrap}
 .aiu-card{display:flex;flex-direction:column;align-items:stretch;gap:10px;min-width:0;max-width:100%}

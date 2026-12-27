@@ -11,27 +11,28 @@
   <link rel="preload" href="recursos/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="estilos.css?v=6">
   <link rel="stylesheet" href="recursos/sweetalert2.min.css?v=11.22.5">
-  <link rel="stylesheet" href="memoria.css?v=13">
-  <link rel="stylesheet" href="acceso.css?v=9">
+  <link rel="stylesheet" href="memoria.css?v=14">
+  <link rel="stylesheet" href="acceso.css?v=10">
   <script defer src="recursos/qr-local.js"></script>
-  <script src="organizador.js?v=19" type="module"></script>
+  <script defer src="recursos/neuronas.js?v=1"></script>
+  <script src="organizador.js?v=20" type="module"></script>
 </head>
 <body class="private-lock">
   <section id="gate" aria-label="Inicio de sesión">
     <div class="entry-cover">
       <div class="entry-brand"><img width="44" height="44" src="recursos/zafiro.svg" alt="">Zafiro</div>
-      <div class="entry-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><span></span></div>
-      <p>Tu memoria personal<span>.</span></p>
+      <canvas id="neuronas" aria-hidden="true"></canvas>
+      <p>Tu memoria <span>personal.</span></p>
     </div>
     <div class="entry-right">
       <form id="entry-form">
         <div class="entry-flag"><b></b> Espacio privado</div>
         <h1>Iniciar sesión</h1>
-        <p>Entra a tu agenda, tareas y proyectos.</p>
+        <p>Accede a tu agenda, tareas y proyectos.</p>
         <input type="text" name="username" value="Zafiro" autocomplete="username" hidden>
         <label for="entry-pass">Contraseña</label>
-        <div class="passline"><input id="entry-pass" name="password" type="password" autocomplete="current-password" required maxlength="160" placeholder="Tu contraseña"><button type="button" id="reveal">Mostrar</button></div>
-        <button type="submit" id="enter">Entrar <span aria-hidden="true">↗</span></button>
+        <div class="passline"><input id="entry-pass" aria-describedby="entry-error" name="password" type="password" autocomplete="current-password" required maxlength="160" placeholder="Tu contraseña"><button type="button" id="reveal" aria-controls="entry-pass">Mostrar</button></div>
+        <button type="submit" id="enter">Entrar <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
         <div id="entry-error" role="status"></div>
         <details><summary>Otras formas de entrar</summary>
           <p>En tu PC con sesión abierta, ve a <strong>Conexiones → Acceso móvil</strong>. Escanea el QR con la cámara de tu celular.</p>

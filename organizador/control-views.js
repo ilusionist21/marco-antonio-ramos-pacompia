@@ -1,4 +1,4 @@
-import {calendar} from './personal.js?v=13'
+import {calendar} from './personal.js?v=15'
 import {
   DEFAULT_TIMEZONE,
   INTEGRATION_STATUS_LABELS,

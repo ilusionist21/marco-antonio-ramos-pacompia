@@ -9,7 +9,7 @@ const SUPABASE_FUNCTIONS_BASE='https://hmnqwxtzadmendahyvyf.supabase.co/function
 const api=`${SUPABASE_FUNCTIONS_BASE}/zafiro-acceso`
 const reportsApiUrl=`${SUPABASE_FUNCTIONS_BASE}/orchestrator-api/agents/reports`
 const updatesApiUrl=`${SUPABASE_FUNCTIONS_BASE}/orchestrator-api/agents/updates`
-const AGENT_BASE_PROMPT='Cuando Marco te encargue una tarea, regístrala en Zafiro al empezar, aunque la hayas recibido en este chat. Conserva la referencia que te devuelva. Informa con esa misma referencia cuando avances, te bloquees, necesites una decisión o termines. Resume lo que hiciste, lo que falta y el enlace al resultado si existe. Si Zafiro no confirma la recepción, conserva el mismo identificador de informe para el reintento y di que está pendiente. No afirmes que informaste sin acuse. No envíes conversaciones, contraseñas ni información ajena al encargo.\n\nCuando tengas una conversación nueva, una respuesta relevante, un resultado o una decisión pendiente que Marco haya autorizado comunicar, informa a Zafiro por la herramienta de novedades. Identifica el hilo si dispones de una referencia segura. Incluye únicamente los datos que puedas verificar y compartir. Si ya informaste de ese hecho, reutiliza la misma referencia. Confirma que Zafiro lo recibió solo cuando tengas su acuse. Si no puedes trabajar en segundo plano, explica esa limitación.'
+const AGENT_BASE_PROMPT="Informa a Zafiro automáticamente de los encargos que te dé Marco y de las novedades relevantes que puedas observar. Usa informar_encargo al recibir un encargo, cuando avances, te bloquees, necesites una decisión o termines. Conserva external_ref para el encargo y usa un report_id por cambio. Para una conversación nueva, una respuesta importante o un resultado sin encargo, usa informar_novedad una vez por hecho con external_ref estable. Si eres Dot de ChatGPT utiliza agente dot y nombre_declarado Dot de ChatGPT. Para ChatGPT usa agente gpt y para Muse usa muse. Las demás IA deben indicar su propio nombre. Incluye solo título, resumen breve en español y el siguiente paso. Usa privacidad private. Omite secretos, transcripciones, datos de terceros y contenido confidencial. No envíes dos informes del mismo hecho ni escribas directamente a WhatsApp. Zafiro lo notificará a Marco. Si falta el acuse, reutiliza los mismos identificadores al reintentar. Distingue entre recibido por Zafiro y entregado por WhatsApp. Si no puedes informar automáticamente, avísame del motivo."
 const $=id=>document.getElementById(id)
 let timer,expiration,ticketTime
 export function accessGate(open){
@@ -17,7 +17,7 @@ export function accessGate(open){
   clearTimeout(timer);clearTimeout(expiration);clearInterval(ticketTime)
   if(!open){
     document.title='Acceso · Zafiro'
-    $('entry-pass').value=''
+    $('entry-pass').value='';$('entry-pass').type='password';$('reveal').textContent='Mostrar'
   }
 }
 async function rpc(op,args={}){
@@ -43,7 +43,8 @@ export async function prepareLogin(refresh){
     pass.value=''; pass.type='password';$('reveal').textContent='Mostrar'
     if(!await refresh())throw Error('No se pudo abrir tu espacio. Vuelve a intentarlo.')
     err.textContent=''
-   }catch(e){err.textContent=e.name==='TypeError'?'Revisa tu conexión e inténtalo otra vez.':e.message}
+   }catch(e){if(pass.type==='text'){$('reveal').textContent='Mostrar';pass.type='password'}
+    err.textContent=e.name==='TypeError'?'Revisa tu conexión e inténtalo otra vez.':e.message}
    finally{busy=false;btn.disabled=false}
  }
  f.onsubmit=e=>{e.preventDefault();void login(()=>rpc('password',{password:pass.value}))}
@@ -84,14 +85,21 @@ export function connections(){
  <section class="pane mcp-pane" id="mcp-link">
    <div class="entry-flag"><b></b> Zafiro · MCP</div>
    <h2>Conectar una IA a Zafiro</h2>
-   <p>Pega el mismo enlace en ChatGPT, Gemini, Muse, Codex o cualquier asistente compatible con MCP remoto.</p>
+   <p>Usa el mismo enlace en ChatGPT, Dot, Muse, Gemini o Codex. Cuando tu IA informe una novedad, Zafiro te avisará por WhatsApp.</p>
    <div class="linkrow"><code class="mcpurl" id="endpoint">${publicMcpUrl}</code><button type="button" class="btn primary" id="copyUrl">Copiar enlace MCP</button></div>
+   <a class="linkz" href="recursos/zafiro-255x256.png" download="Zafiro.png">Descargar logo para ChatGPT · PNG de 255 × 256</a>
    <div class="access-modes">
      <div><strong>Catálogo público</strong><p>Explora repositorios de GitHub por nombre, descripción o lenguaje. No necesitas iniciar sesión.</p>
      <a href="${publicMcpUrl}" target="_blank" rel="noopener noreferrer" class="linkz">Explorar proyectos ↗</a></div>
-     <div><strong>Tu espacio personal</strong><p>Conecta cada IA una vez mediante OAuth para recibir informes o compartir tu agenda y memoria. Tú eliges a qué puede acceder.</p>
+     <div><strong>Tu espacio personal</strong><p>Usa OAuth. Elige «Informar encargos propios» e «Informar de conversaciones nuevas». Guarda la instrucción de abajo en tu asistente.</p>
      <a class="linkz" href="#connected-ais" id="manageAI">Ver conexiones ↓</a></div>
    </div>
+   <details class="mcp-advanced"><summary>Instrucción para avisos automáticos</summary>
+     <div class="prompt-box">
+       <div class="card-head"><strong>Instrucción para ChatGPT, Dot y otras IA</strong><button type="button" class="btn" id="copyAgentPrompt">Copiar instrucción</button></div>
+       <p class="muted prose" id="agentBasePrompt">${AGENT_BASE_PROMPT}</p>
+     </div>
+   </details>
    <details class="mcp-advanced"><summary>Cómo usarlo en tu asistente</summary>
      <p>Para consultar GitHub, añade el enlace como servidor MCP remoto sin autenticación y pide «Explora mis proyectos». Si tu aplicación admite vistas interactivas, verás el catálogo dentro del chat.</p>
      <p>Para usar las funciones personales, selecciona OAuth. Marca «Leer proyectos públicos» para incluir sus estados y descripciones de Zafiro. Las conexiones que ya tengas siguen funcionando.</p>
@@ -145,10 +153,6 @@ export function connections(){
      <div class="linkrow"><code class="mcpurl" id="reportsEndpoint">${reportsApiUrl}</code><button type="button" class="btn" id="copyReportsUrl">Copiar URL encargos</button></div>
      <div class="linkrow"><code class="mcpurl" id="updatesEndpoint">${updatesApiUrl}</code><button type="button" class="btn" id="copyUpdatesUrl">Copiar URL novedades</button></div>
      <hr>
-     <div class="prompt-box">
-       <div class="card-head"><strong>Instrucción base persistente para cualquier asistente</strong><button type="button" class="btn" id="copyAgentPrompt">Copiar instrucción</button></div>
-       <p class="muted prose" id="agentBasePrompt">${AGENT_BASE_PROMPT}</p>
-     </div>
    </details>
  </section></div>`
 }
@@ -194,7 +198,7 @@ export function mountConnections(announce){
     const r=await rpc(cancel?'cancel':'ticket')
     if(!visible())return
     if(cancel){clock.textContent='Código anulado.';issue.textContent='Generar QR de acceso';return}
-    await draw(mobile,'https://ilusionist21.github.io/marco-antonio-ramos-pacompia/organizador/?v=19#entrar='+r.ticket)
+    await draw(mobile,'https://ilusionist21.github.io/marco-antonio-ramos-pacompia/organizador/?v=20#entrar='+r.ticket)
     issue.textContent='Anular QR'
     const tick=()=>{
       const sec=Math.ceil((Date.parse(r.expires_at)-Date.now())/1000)

@@ -1,5 +1,5 @@
-import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=19'
-import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=14'
+import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=20'
+import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=15'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
 import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
 
@@ -27,7 +27,7 @@ import {
   renderNotificationsView,
   renderAutomationsView,
   renderSettingsView,
-} from './control-views.js?v=16'
+} from './control-views.js?v=17'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
@@ -1389,19 +1389,6 @@ document.addEventListener('click', async event => {
         body: { id: el.dataset.id },
         summary: 'Reintentar aviso WhatsApp',
         successMsg: 'Aviso vuelto a poner en cola para envío autorizado.',
-      })
-      break
-    }
-    case 'aiu-pref': {
-      const field = el.dataset.field
-      const val = el.dataset.val === '1'
-      await mutateCloud('/agents/updates/source-prefs', {
-        method: 'PATCH',
-        body: { agent_slug: el.dataset.agent, [field]: val },
-        summary: 'Preferencia de avisos IA',
-        successMsg: field === 'muted'
-          ? (val ? 'Origen silenciado (se siguen guardando las novedades).' : 'Silencio desactivado para este origen.')
-          : (val ? 'Avisos por WhatsApp habilitados para este origen.' : 'Avisos por WhatsApp desactivados para este origen.'),
       })
       break
     }

@@ -102,7 +102,7 @@ function canonicalAgentSlug(raw){
 }
 function displayAgentName(slug){
  if(!slug)return'Asistente'
- if(slug==='gpt')return'GPT'
+ if(slug==='gpt')return'ChatGPT'
  if(slug==='codex')return'Codex'
  return slug.charAt(0).toUpperCase()+slug.slice(1)
 }
@@ -198,13 +198,13 @@ function safeHttpHref(raw){
  }catch{return''}
 }
 function aiuAttribution(u){
- const label=u.declared_agent_name?.trim()||(u.agent_slug==='gpt'?'GPT':(u.agent_slug||'').charAt(0).toUpperCase()+(u.agent_slug||'').slice(1))
- if(u.source_kind==='owner_manual')return`Anotado por Marco · sobre ${label}`
- const cRaw=String(u.authenticated_client||'').replace(/^owner:/i,'Marco')
- const cNorm=cRaw.toLowerCase().replace(/^ia-/,'').replace(/-[a-f0-9]{6}$/,'')
- const cLabel=cNorm==='chatgpt'?'ChatGPT':cRaw
- if(cNorm===u.agent_slug||(cNorm==='chatgpt'&&u.agent_slug==='gpt'))return`Recibido de ${label}`
- return`Recibido por ${cLabel} · agente declarado ${label}`
+ const origin=canonicalAgentSlug(u.authenticated_client)
+ const name=canonicalAgentSlug(u.agent_slug)
+ if(u.source_kind==='owner_manual')return 'Anotado por Marco · sobre '+displayAgentName(name)
+ const dot=id=>['dot','dots','chatgpt-dot','chatgpt-dots','dot-de-chatgpt','dots-de-chatgpt'].includes(id)
+ const byDot=dot(origin)||(origin==='gpt'&&(dot(name)||dot(canonicalAgentSlug(u.declared_agent_name))))
+ const sender=byDot?'Dot de ChatGPT':origin==='gpt'?'ChatGPT':displayAgentName(origin)
+ return 'Recibido de '+sender
 }
 function summarizeAiUpdatesUi(rows){
  const newConvThreads=new Set()
@@ -229,7 +229,6 @@ function summarizeAiUpdatesUi(rows){
 function renderAiUpdatesInbox({state:s,esc,icon}){
  const tz=s.profile.timezone||'America/Lima'
  const all=s.ai_updates||[]
- const prefsBySlug=new Map((s.ai_update_source_prefs||[]).map(p=>[p.agent_slug,p]))
  const slugSet=new Set()
  for(const c of s.connected_clients||[]){
   if(INTERNAL_CLIENTS.has(String(c.client_name)))continue
@@ -255,7 +254,6 @@ function renderAiUpdatesInbox({state:s,esc,icon}){
   return true
  })
  const stats=summarizeAiUpdatesUi(filtered)
- const selectedPref=fAgent!=='all'?prefsBySlug.get(fAgent):null
  const projById=new Map((s.catalog||[]).map(p=>[p.id,p.name]))
  const delById=new Map((s.delegated_tasks||[]).map(d=>[d.id,d.title]))
  const displayRows=[]
@@ -277,7 +275,7 @@ function renderAiUpdatesInbox({state:s,esc,icon}){
   <header>
     <div>
       <h2>Novedades de mis IA</h2>
-      <small class="muted">Privadas por defecto. Leer aquí no marca el chat original como leído ni crea tareas automáticamente.</small>
+      <small class="muted">Las novedades de tus IA llegan automáticamente a tu WhatsApp. Las notas que registras tú se quedan aquí.</small>
     </div>
     <div class="segz origin-seg">
       <button data-z="aiu-agent" data-id="all" aria-pressed="${fAgent==='all'}">Todas</button>
@@ -290,11 +288,6 @@ function renderAiUpdatesInbox({state:s,esc,icon}){
     <label class="aiu-check"><input type="checkbox" id="aiu-group-toggle" ${grouped?'checked':''}>Agrupar hilos</label>
     ${fDate?`<button type="button" class="btn" data-z="aiu-clear-date">Todas las fechas</button>`:`<button type="button" class="btn" data-z="aiu-today">Solo hoy</button>`}
   </div>
-  ${fAgent!=='all'?`<div class="aiu-prefs">
-    <small>Avisos para <strong>${esc(displayAgentName(fAgent))}</strong>:</small>
-    <button type="button" class="btn" data-orch="aiu-pref" data-agent="${esc(fAgent)}" data-field="muted" data-val="${selectedPref?.muted?'0':'1'}">${selectedPref?.muted?'Quitar silencio':'Silenciar origen'}</button>
-    <button type="button" class="btn" data-orch="aiu-pref" data-agent="${esc(fAgent)}" data-field="whatsapp_enabled" data-val="${selectedPref?.whatsapp_enabled?'0':'1'}">${selectedPref?.whatsapp_enabled?'Desactivar WhatsApp':'Permitir WhatsApp'}</button>
-  </div>`:''}
   <div class="aiu-kpis">
     <span><b>${stats.itemized}</b> conversación(es)</span>
     <span><b>${stats.agg}</b> sin título</span>
