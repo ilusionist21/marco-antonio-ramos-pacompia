@@ -1,21 +1,25 @@
-import {calendar} from './personal.js?v=16'
+import {calendar, focusState} from './personal.js?v=17'
+import {
+  buildPersonalAgendaEntries,
+  buildTaskLookup,
+  entriesOnDay,
+  filterAgendaEntries,
+  isPersonalEvent,
+  isPersonalReminder,
+} from './personal-filter.js?v=1'
 import {
   DEFAULT_TIMEZONE,
   INTEGRATION_STATUS_LABELS,
-  PRIVACY_LABELS,
   PROVIDER_STATUS_LABELS,
   SYNC_LABELS,
   WATCH_STATUS_LABELS,
-  buildDailyRecommendation,
-  computeProjectProgress,
   detectLocalConflicts,
-  eventOverlapsLocalDay,
   formatLocalDateTime,
   formatLocalTime,
   getEventBounds,
   getOwnerSession,
   localDateString,
-} from './orchestrator-store.js?v=16'
+} from './orchestrator-store.js?v=17'
 
 function renderAuthBanner(state, esc, icon) {
   const sess = getOwnerSession()
@@ -49,41 +53,58 @@ function billingLabel(state) {
   return `$${state.cost_usd}`
 }
 
-function renderEventChip(ev, tz, esc, icon) {
-  const b = getEventBounds(ev)
-  const label = ev.all_day ? 'Todo el día' : `${formatLocalTime(b.start, tz)}–${formatLocalTime(b.end, tz)}`
-  const originTag = ev.external_provider === 'google_calendar' ? 'Google' : 'Interno'
-  const sampleTag = ev.is_sample ? ' · Muestra' : ''
-  return `<div class="event-chip ${ev.status === 'proposed' ? 'proposed' : ''} ${ev.status === 'cancelled' ? 'cancelled' : ''}" draggable="${ev.status !== 'cancelled'}" data-drag-event="${esc(ev.id)}">
-    <div>
-      <strong>${esc(ev.title)}</strong>
-      <small>${esc(label)} · ${esc(ev.project || 'General')} · ${esc(originTag)}${sampleTag}</small>
+function renderAgendaChip(entry, tz, esc, icon) {
+  const isEvent = entry.type === 'event'
+  const isReminder = entry.type === 'reminder'
+  const timeLabel = entry.allDay
+    ? 'Todo el día'
+    : isEvent && entry.endWhen
+      ? `${formatLocalTime(entry.when, tz)}–${formatLocalTime(entry.endWhen, tz)}`
+      : formatLocalTime(entry.when, tz)
+  const typeLabel = isEvent ? 'Cita' : isReminder ? 'Recordatorio' : 'Vencimiento'
+  const editAct = isEvent ? 'edit-event' : isReminder ? 'edit-reminder' : 'edit-task'
+  const cancelAct = isEvent ? 'cancel-event' : isReminder ? 'cancel-reminder' : 'del-task'
+  return `<div class="event-chip ${entry.status === 'proposed' ? 'proposed' : ''} chip-${esc(entry.type)}" ${isEvent ? `draggable="true" data-drag-event="${esc(entry.id)}"` : ''}>
+    <button type="button" class="event-chip-main" data-z="detail" data-entry-type="${esc(entry.type)}" data-entry-id="${esc(entry.id)}">
+      <strong>${esc(entry.title)}</strong>
+      <small>${esc(timeLabel)} · ${esc(typeLabel)}</small>
+    </button>
+    <div class="event-chip-actions">
+      <button type="button" class="icon" data-z="${editAct}" data-id="${esc(entry.id)}" title="Editar" aria-label="Editar ${esc(entry.title)}">${icon('pencil')}</button>
+      <button type="button" class="icon" data-z="${cancelAct}" data-id="${esc(entry.id)}" title="${isEvent || isReminder ? 'Cancelar' : 'Retirar'}" aria-label="${isEvent || isReminder ? 'Cancelar' : 'Retirar'} ${esc(entry.title)}">${icon('trash-2')}</button>
     </div>
-    ${ev.status !== 'cancelled' ? `<button class="icon" data-orch="del-event" data-id="${esc(ev.id)}" title="Eliminar bloque">${icon('trash-2')}</button>` : ''}
   </div>`
 }
 
 export function renderAgendaView({ state, projects, agendaMode = 'monthly', esc, icon }) {
   const tz = state.profile.timezone || DEFAULT_TIMEZONE
   const today = localDateString(new Date(), tz)
-  const conflicts = detectLocalConflicts(state.calendar_events)
+  const taskById = buildTaskLookup(state.tasks)
+  const personalEventsOnly = (state.loaded_from_cloud ? state.calendar_events : []).filter(e => isPersonalEvent(e, taskById))
+  const conflicts = detectLocalConflicts(personalEventsOnly)
+  const personalEntries = filterAgendaEntries(buildPersonalAgendaEntries(state, tz), focusState.agendaSearch)
+  const personalActiveReminders = (state.loaded_from_cloud ? state.reminders : []).filter(
+    r => isPersonalReminder(r, taskById) && ['pending', 'processing', 'failed', 'snoozed'].includes(r.status)
+  )
   const hours = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00']
   const disabledAttr = state.loaded_from_cloud ? '' : 'disabled'
 
   let calendarHtml = ''
   if (agendaMode === 'daily') {
-    const todayEvents = state.calendar_events.filter(e => eventOverlapsLocalDay(e, today, tz))
-    const allDay = todayEvents.filter(e => e.all_day)
+    const todayEntries = entriesOnDay(personalEntries, today)
+    const allDay = todayEntries.filter(e => e.allDay)
+    const searchHtml = `<label class="zfind agenda-search">${icon('search')}<input type="search" id="agenda-search" value="${esc(focusState.agendaSearch)}" placeholder="Buscar en mi agenda personal…" aria-label="Buscar en mi agenda personal"></label>`
     calendarHtml = `
-      ${allDay.length ? `<div class="all-day-row"><span class="hour-col">Día</span><div class="slot-body">${allDay.map(ev => renderEventChip(ev, tz, esc, icon)).join('')}</div></div>` : ''}
+      ${searchHtml}
+      ${allDay.length ? `<div class="all-day-row"><span class="hour-col">Día</span><div class="slot-body">${allDay.map(e => renderAgendaChip(e, tz, esc, icon)).join('')}</div></div>` : ''}
       <div class="schedule-slots">
         ${hours.map(h => {
           const hh = h.slice(0, 2)
-          const slotEvents = todayEvents.filter(e => !e.all_day && formatLocalTime(getEventBounds(e).start, tz).slice(0, 2) === hh)
+          const slotEntries = todayEntries.filter(e => !e.allDay && formatLocalTime(e.when, tz).slice(0, 2) === hh)
           return `<div class="time-row" data-drop-hour="${h}">
             <span class="hour-col">${h}</span>
             <div class="slot-body">
-              ${slotEvents.map(ev => renderEventChip(ev, tz, esc, icon)).join('') || '<span class="slot-empty">Disponible</span>'}
+              ${slotEntries.map(e => renderAgendaChip(e, tz, esc, icon)).join('') || '<span class="slot-empty">Disponible</span>'}
             </div>
           </div>`
         }).join('')}
@@ -91,12 +112,13 @@ export function renderAgendaView({ state, projects, agendaMode = 'monthly', esc,
   } else if (agendaMode === 'weekly') {
     const baseMs = Date.parse(`${today}T12:00:00Z`)
     const days = Array.from({ length: 7 }, (_, i) => localDateString(new Date(baseMs + i * 86400000), tz))
-    calendarHtml = `<div class="week-grid">
+    const searchHtml = `<label class="zfind agenda-search">${icon('search')}<input type="search" id="agenda-search" value="${esc(focusState.agendaSearch)}" placeholder="Buscar en mi agenda personal…" aria-label="Buscar en mi agenda personal"></label>`
+    calendarHtml = `${searchHtml}<div class="week-grid">
       ${days.map(d => {
-        const list = state.calendar_events.filter(e => eventOverlapsLocalDay(e, d, tz))
+        const list = entriesOnDay(personalEntries, d)
         return `<div class="day-col">
           <header><strong>${esc(d)}</strong><span>${list.length}</span></header>
-          <div class="slot-body">${list.map(ev => renderEventChip(ev, tz, esc, icon)).join('') || '<span class="slot-empty">Libre</span>'}</div>
+          <div class="slot-body">${list.map(e => renderAgendaChip(e, tz, esc, icon)).join('') || '<span class="slot-empty">Libre</span>'}</div>
         </div>`
       }).join('')}
     </div>`
@@ -108,14 +130,14 @@ export function renderAgendaView({ state, projects, agendaMode = 'monthly', esc,
     ${renderAuthBanner(state, esc, icon)}
     <div class="orch-toolbar">
       <div class="modes" role="group" aria-label="Vista de agenda">
-        <button class="btn ${agendaMode === 'daily' ? 'primary' : ''}" data-orch="agenda-mode" data-mode="daily">Diaria</button>
-        <button class="btn ${agendaMode === 'weekly' ? 'primary' : ''}" data-orch="agenda-mode" data-mode="weekly">Semanal</button>
         <button class="btn ${agendaMode === 'monthly' ? 'primary' : ''}" data-orch="agenda-mode" data-mode="monthly">Mensual</button>
+        <button class="btn ${agendaMode === 'weekly' ? 'primary' : ''}" data-orch="agenda-mode" data-mode="weekly">Semanal</button>
+        <button class="btn ${agendaMode === 'daily' ? 'primary' : ''}" data-orch="agenda-mode" data-mode="daily">Diaria</button>
       </div>
       <div class="quick-row">
-        <button class="btn" data-orch="sync-google" ${disabledAttr}>${icon('refresh-cw')}${state.google_oauth_configured?'Sincronizar Google':'Google sin vincular'}</button>
-        <button class="btn" data-orch="plan-auto" ${disabledAttr}>${icon('circle-play')}Planificar día</button>
-        <button class="btn primary" data-orch="new-event" ${disabledAttr}>${icon('plus')}Nuevo bloque</button>
+        ${state.google_oauth_configured ? `<button class="btn" data-orch="sync-google" ${disabledAttr}>${icon('refresh-cw')}Sincronizar Google</button>` : ''}
+        <button class="btn" data-z="new-reminder" ${disabledAttr}>${icon('bell')}Recordatorio</button>
+        <button class="btn primary" data-z="new-event" ${disabledAttr}>${icon('plus')}Nueva cita</button>
       </div>
     </div>
 
@@ -123,49 +145,36 @@ export function renderAgendaView({ state, projects, agendaMode = 'monthly', esc,
       <div class="alert-banner" role="alert">
         ${icon('info')}
         <div>
-          <strong>Conflicto detectado (${conflicts.length}):</strong>
-          «${esc(conflicts[0].a.title)}» coincide con «${esc(conflicts[0].b.title)}». Arrastra un bloque a otra hora para reprogramarlo en el servidor.
+          <strong>Conflicto en tu agenda (${conflicts.length}):</strong>
+          «${esc(conflicts[0].a.title)}» coincide con «${esc(conflicts[0].b.title)}». Puedes reprogramar cualquiera desde editar o arrastrándola en la vista diaria.
         </div>
       </div>` : ''}
 
     <div class="orch-grid">
       <article class="orch-card span-2">
         <div class="card-head">
-          <h3>Calendario (${esc(agendaMode === 'daily' ? `Hoy ${today} · ${tz}` : agendaMode === 'weekly' ? `Próximos 7 días · ${tz}` : `Actividad mensual · ${tz}`)})</h3>
-          <span class="muted">${state.google_oauth_configured ? 'Google Calendar configurado' : 'Google Calendar pendiente de vincular'}</span>
+          <h3>Agenda personal (${esc(agendaMode === 'daily' ? `Hoy ${today} · ${tz}` : agendaMode === 'weekly' ? `Próximos 7 días · ${tz}` : tz)})</h3>
+          <span class="muted">Solo compromisos personales</span>
         </div>
         ${calendarHtml}
       </article>
 
       <article class="orch-card">
-        <div class="card-head"><h3>${icon('clock-3')}Recordatorios (${state.reminders.length})</h3><button class="text" data-orch="new-reminder" ${disabledAttr}>+ Añadir</button></div>
+        <div class="card-head"><h3>${icon('clock-3')}Recordatorios (${personalActiveReminders.length})</h3><button class="text" data-z="new-reminder" ${disabledAttr}>+ Añadir</button></div>
         <div class="mini-list">
-          ${state.reminders.map(r => {
+          ${personalActiveReminders.slice(0, 6).map(r => {
             const stLabel = { pending: 'Pendiente', processing: 'Enviando', sent: 'Enviado', delivered: 'Entregado', failed: 'Error', cancelled: 'Cancelado' }[r.status] || r.status
-            const dotCls = r.status === 'delivered' || r.status === 'sent' ? 'done' : r.status === 'failed' ? 'error' : 'active'
+            const dotCls = r.status === 'failed' ? 'error' : 'active'
+            const locked = Boolean(r.send_started_at) || ['sent', 'delivered'].includes(r.status)
             return `
             <div class="mini-item">
               <span class="dot ${dotCls}"></span>
-              <div><strong>${esc(r.title)}</strong><small>${esc(formatLocalDateTime(r.remind_at, tz))} · ${esc(stLabel)}${r.channel ? ' · ' + esc(r.channel) : ''}${r.last_error ? ' · ' + esc(r.last_error) : ''}</small></div>
+              <div class="growz"><strong>${esc(r.title)}</strong><small>${esc(formatLocalDateTime(r.remind_at, tz))} · ${esc(stLabel)}${r.channel === 'whatsapp' ? ' · WhatsApp' : ' · Panel'}</small></div>
+              ${!locked ? `<button type="button" class="icon" data-z="edit-reminder" data-id="${esc(r.id)}" aria-label="Editar ${esc(r.title)}" title="Editar">${icon('pencil')}</button>` : ''}
             </div>`
-          }).join('') || `<p class="muted">${state.loaded_from_cloud ? 'Sin recordatorios registrados.' : 'Inicia sesión para ver tus recordatorios.'}</p>`}
+          }).join('') || `<p class="muted">${state.loaded_from_cloud ? 'Sin recordatorios personales activos.' : 'Inicia sesión para ver tus recordatorios.'}</p>`}
         </div>
-      </article>
-
-      <article class="orch-card">
-        <div class="card-head"><h3>${icon('book-marked')}Planes recientes</h3></div>
-        <div class="mini-list">
-          ${state.daily_plans.slice(0, 3).map(dp => `
-            <div class="mini-item column">
-              <div class="item-top"><span class="pill-sapphire">Diario · ${esc(dp.plan_date)}</span><small>${esc(dp.available_minutes ?? 0)} min libres</small></div>
-              <p class="muted">${esc(dp.explanation || 'Plan registrado.')}</p>
-            </div>`).join('') || '<p class="muted">Sin planes diarios registrados aún.</p>'}
-          ${state.weekly_plans.slice(0, 1).map(wp => `
-            <div class="mini-item column">
-              <div class="item-top"><span class="pill-sapphire">Semanal · ${esc(wp.week_start)}</span></div>
-              <p class="muted">${esc(wp.explanation || 'Plan semanal registrado.')}</p>
-            </div>`).join('')}
-        </div>
+        ${state.loaded_from_cloud ? `<div class="lower"><button class="linkz" data-orch="go" data-target="reminders">Gestionar todos los recordatorios ${icon('arrow-right')}</button></div>` : ''}
       </article>
     </div>
   </section>`

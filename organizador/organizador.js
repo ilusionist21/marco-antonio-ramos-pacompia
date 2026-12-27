@@ -1,6 +1,7 @@
 import { projectFor, pickerOptions, showImport } from './nube.js?v=1'
-import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=21'
-import { home, personalTasks, identity, remember, cloudProjects, focusState, wirePersonal } from './personal.js?v=16'
+import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=22'
+import { home, personalTasks, identity, remember, remindersView, aiUpdatesView, cloudProjects, focusState, wirePersonal } from './personal.js?v=17'
+import { buildTaskLookup, isPersonalReminder, isPersonalTask } from './personal-filter.js?v=1'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
 import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
 
@@ -20,27 +21,29 @@ import {
   loginOwnerSession,
   logoutOwnerSession,
   savePendingOps,
-} from './orchestrator-store.js?v=16'
+} from './orchestrator-store.js?v=17'
 import {
   renderAgendaView,
   renderAICenterView,
   renderNotificationsView,
   renderAutomationsView,
   renderSettingsView,
-} from './control-views.js?v=18'
+} from './control-views.js?v=19'
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
 const dialog = $('#dialog')
 const search = $('#search')
 const orchSections = {
-  dashboard: ['Inicio', 'home', 'Tu día en Zafiro.'],
+  dashboard: ['Inicio', 'home', 'Tu resumen personal de hoy.'],
+  who: ['Yo', 'person', 'Tu identidad, preferencias, objetivos y memoria personal.'],
+  agenda: ['Agenda', 'calendar', 'Tus citas personales, recordatorios y vencimientos con fecha.'],
+  todo: ['Tareas', 'square-check-big', 'Tus tareas personales. Las tareas de proyectos viven en Proyectos.'],
+  memory: ['Notas', 'brain', 'Tus notas personales. No se mezclan con la agenda ni con tus repositorios.'],
+  reminders: ['Recordatorios', 'bell', 'Programa, edita y cancela tus avisos personales.'],
+  library: ['Mis proyectos', 'folders', 'Catálogo de GitHub, actividad técnica, tareas y decisiones de proyectos.'],
+  'ai-updates': ['Novedades IA', 'activity', 'Novedades de conversaciones y encargos reportados por tus asistentes.'],
   connections: ['Conexiones', 'connections', 'WhatsApp, acceso móvil y asistentes de IA.'],
-  agenda: ['Agenda', 'calendar', 'Explora tus actividades, compromisos y fechas de entrega.'],
-  todo: ['Mis tareas', 'square-check-big', 'Tus pendientes personales y de proyectos, compartidos por MCP.'],
-  memory: ['Notas y memoria', 'brain', 'Tus notas personales y de proyectos, recuerdos y decisiones.'],
-  who: ['Quién soy', 'person', 'El contexto personal que tus asistentes pueden consultar.'],
-  library: ['Mis proyectos', 'folders', 'Catálogo de GitHub compartido con tus asistentes.'],
   'ai-center': ['Centro de IA', 'layers-3', 'Roles y proveedores conectados a tu memoria.'],
   notifications: ['Notificaciones', 'bell', 'Novedades de GitHub, recordatorios, conflictos y alertas de cuota.'],
   automations: ['Automatizaciones', 'circle-play', 'Reglas automáticas CUANDO/ENTONCES y trabajos programados en la nube.'],
@@ -173,16 +176,23 @@ function age(date) {
 
 function nav() {
   const unread = orchState.notifications.filter(n => !n.read).length
+  const unreadAi = (orchState.ai_updates || []).filter(u => !u.owner_read_at).length
+  const taskById = buildTaskLookup(orchState.tasks)
+  const activePersonalReminders = orchState.loaded_from_cloud
+    ? (orchState.reminders || []).filter(r => isPersonalReminder(r, taskById) && ['pending', 'processing', 'failed', 'snoozed'].includes(r.status)).length
+    : ''
   const pool = orchState.gemini_pool
   const onlineAI = pool ? Number(pool.available_count ?? 0) : orchState.providers.filter(p => p.enabled && p.status === 'connected').length
   const totalAI = pool ? Number(pool.configured_count ?? 0) : orchState.providers.length
   const orchCounts = {
     notifications: unread || '',
+    'ai-updates': unreadAi || '',
+    reminders: activePersonalReminders || '',
     'ai-center': totalAI ? `${onlineAI}/${totalAI}` : '',
+    todo: orchState.loaded_from_cloud ? (orchState.tasks || []).filter(t => isPersonalTask(t) && !['done', 'cancelled'].includes(t.status)).length || '' : '',
   }
-  orchCounts.todo=orchState.loaded_from_cloud ? orchState.tasks.filter(t=>!['done','cancelled'].includes(t.status)).length : ''
   if (!orchState.loaded_from_cloud) orchCounts['ai-center']=''
-  const system = new Set(['ai-center','notifications','automations','settings'])
+  const system = new Set(['ai-updates','connections','ai-center','notifications','automations','settings'])
   for (const keyNav of ['orch-nav','system-nav']) $('#'+keyNav).innerHTML = Object.entries(orchSections).filter(([k])=>k!=='library'&&system.has(k)===(keyNav==='system-nav')).map(([key, [title, image]]) =>
     `<button class="nav" data-orch="go" data-target="${key}" aria-current="${section === key ? 'page' : 'false'}">
     ${icon(image)}${title}${orchCounts[key] ? `<span>${orchCounts[key]}</span>` : ''}</button>`).join('')
@@ -284,6 +294,8 @@ function render() {
       who: identity,
       library: cloudProjects,
       todo: personalTasks,
+      reminders: remindersView,
+      'ai-updates': aiUpdatesView,
       agenda: renderAgendaView,
       'ai-center': renderAICenterView,
       memory: remember,
@@ -1208,14 +1220,17 @@ document.addEventListener('click', async event => {
       })
       break
     }
-    case 'new-decision':
+    case 'new-decision': {
+      const decProj = el.dataset.project || ''
       compact('Registrar decisión técnica', `<form id="orch-dec-form" class="settings-form">
+        <input type="hidden" name="project_id" value="${esc(decProj)}">
         <label>Título<input name="title" required placeholder="Ej. Usar Supabase Edge Functions"></label>
         <label>Decisión<textarea name="decision" rows="2" required></textarea></label>
         <label>Justificación<textarea name="justification" rows="2"></textarea></label>
         <button class="btn primary" type="submit">${icon('save')}Registrar en servidor</button>
       </form>`)
       break
+    }
     case 'read-notif':
       await mutateCloud('/notifications/read', {
         method: 'POST',
@@ -1495,6 +1510,7 @@ document.addEventListener('submit', async event => {
         title: String(fd.get('title')),
         decision: String(fd.get('decision')),
         justification: String(fd.get('justification') || ''),
+        project_id: fd.get('project_id') || null,
       },
       summary: `Registrar decisión ${fd.get('title')}`,
       successMsg: 'Decisión registrada en Supabase.',
@@ -1609,7 +1625,7 @@ window.addEventListener('online', () => {
   if (hasActiveOwnerSession() && currentPendingOps().length) retryPendingOps()
 })
 
-wirePersonal({context:currentContext,render,compact,closeDialog,mutateCloud,announce,errorInDialog,switchSection,refreshCloud})
+wirePersonal({context:currentContext,render,compact,closeDialog,mutateCloud,announce,errorInDialog,switchSection,refreshCloud,confirmAction})
 function checkSession(){
  if (!orchState.loaded_from_cloud) return
  if (!hasActiveOwnerSession()){

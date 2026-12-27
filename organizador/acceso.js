@@ -1,4 +1,4 @@
-import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=16'
+import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=17'
 import { confirmAction } from './avisos.js?v=2'
 
 // Public same-origin OAuth 2.1 + MCP link recommended for every new AI connection.
@@ -198,7 +198,7 @@ export function mountConnections(announce){
     const r=await rpc(cancel?'cancel':'ticket')
     if(!visible())return
     if(cancel){clock.textContent='Código anulado.';issue.textContent='Generar QR de acceso';return}
-    await draw(mobile,'https://ilusionist21.github.io/marco-antonio-ramos-pacompia/organizador/?v=20#entrar='+r.ticket)
+    await draw(mobile,'https://ilusionist21.github.io/marco-antonio-ramos-pacompia/organizador/?v=22#entrar='+r.ticket)
     issue.textContent='Anular QR'
     const tick=()=>{
       const sec=Math.ceil((Date.parse(r.expires_at)-Date.now())/1000)

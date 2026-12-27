@@ -320,6 +320,22 @@ export async function logoutOwnerSession() {
   }
 }
 
+export function resolveApiUrl(path, method = 'GET') {
+  if (path === '/import-browser') {
+    return ORCH_ENDPOINT.replace(/orchestrator-api$/, 'zafiro-browser-import')
+  }
+  const cleanPath = String(path || '').split('?')[0]
+  const m = String(method || 'GET').toUpperCase()
+  const isPersonalCrud =
+    (cleanPath === '/calendar/events' && m === 'PATCH') ||
+    (cleanPath === '/reminders' && (m === 'PATCH' || m === 'DELETE')) ||
+    (cleanPath === '/tasks' && (m === 'PATCH' || m === 'DELETE'))
+  if (isPersonalCrud) {
+    return ORCH_ENDPOINT.replace(/orchestrator-api$/, 'zafiro-personal-crud') + path
+  }
+  return ORCH_ENDPOINT + path
+}
+
 export async function apiRequest(path, { method = 'GET', body } = {}) {
   const sess = getOwnerSession()
   if (!sess?.token) {
@@ -331,7 +347,7 @@ export async function apiRequest(path, { method = 'GET', body } = {}) {
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   let res
   try {
-    const endpoint = path === '/import-browser' ? ORCH_ENDPOINT.replace(/orchestrator-api$/, 'zafiro-browser-import') : ORCH_ENDPOINT + path
+    const endpoint = resolveApiUrl(path, method)
     res = await fetch(endpoint, {
       method,
       headers,
@@ -459,6 +475,8 @@ export function applyCloudOverview(cloud, pendingOps = []) {
       id: m.id,
       category: m.category,
       project_id: m.project_id ?? null,
+      source_type: m.source_type || 'explicit',
+      is_active: m.is_active !== false,
       title: m.title,
       content: m.content,
       privacy: m.privacy_level || 'personal',
@@ -467,6 +485,7 @@ export function applyCloudOverview(cloud, pendingOps = []) {
     })),
     decisions: (cloud.decisions || []).map(d => ({
       id: d.id,
+      project_id: d.project_id ?? null,
       project: d.project_id ? ((cloud.projects || []).find(p => p.id === d.project_id)?.name || 'Proyecto') : 'General',
       title: d.title,
       decision: d.decision,
