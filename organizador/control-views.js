@@ -1,4 +1,4 @@
-import {calendar, focusState} from './personal.js?v=20'
+import {calendar, focusState} from './personal.js?v=21'
 import {
   ALL_DAY_HOURS,
   buildLookupBundle,
@@ -630,10 +630,37 @@ export function renderSettingsView({ state, esc, icon }) {
   const p = state.profile
   const tz = p.timezone || DEFAULT_TIMEZONE
   const disabledAttr = state.loaded_from_cloud ? '' : 'disabled'
+  const isLightTheme = document.documentElement.classList.contains('light')
+  const neuronsApi = window.ZafiroNeurons
+  const reducedMotion = Boolean(neuronsApi?.isReducedMotion?.())
+  const neuronsPaused = Boolean(neuronsApi?.isPaused?.())
+  const neuronsLabel = reducedMotion
+    ? 'Desactivada por movimiento reducido del sistema'
+    : neuronsPaused
+      ? 'Pausada (puedes reactivarla cuando quieras)'
+      : 'Activa en el fondo de todas las secciones'
   return `
   <section class="orch-stack">
     ${renderAuthBanner(state, esc, icon)}
     <div class="orch-grid">
+      <article class="orch-card">
+        <div class="card-head"><h3>${icon('sun')}Apariencia</h3></div>
+        <div class="appearance-row">
+          <div>
+            <strong>Tema visual</strong>
+            <small>Actualmente en ${isLightTheme ? 'modo claro' : 'modo oscuro'}</small>
+          </div>
+          <button type="button" class="btn" data-action="theme">${icon(isLightTheme ? 'moon' : 'sun')}${isLightTheme ? 'Cambiar a oscuro' : 'Cambiar a claro'}</button>
+        </div>
+        <div class="appearance-row">
+          <div>
+            <strong>Animación neuronal</strong>
+            <small>${esc(neuronsLabel)}</small>
+          </div>
+          <button type="button" class="btn ${neuronsPaused ? '' : 'primary'}" data-orch="toggle-neurons" aria-pressed="${!neuronsPaused && !reducedMotion}" ${reducedMotion ? 'disabled' : ''}>${neuronsPaused ? 'Reanudar animación' : 'Pausar animación'}</button>
+        </div>
+      </article>
+
       <article class="orch-card">
         <div class="card-head"><h3>${icon('settings-2')}Perfil y autonomía</h3></div>
         <form id="orch-settings-form" class="settings-form">

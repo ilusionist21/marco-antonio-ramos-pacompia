@@ -479,9 +479,86 @@ export function remindersView(ctx){
  </section>`
 }
 
+export function openProjectDetailById(projectId, ctx, compact, announce) {
+  const { state: s, icon, esc } = ctx
+  if (!s.loaded_from_cloud) return false
+  const p = (s.catalog || []).find(item => String(item.id) === String(projectId))
+  if (!p) {
+    if (typeof announce === 'function') announce('Ese proyecto ya no está disponible.', 'info')
+    return false
+  }
+  const tz = s.profile.timezone || 'America/Lima'
+  const st = projectStatus(p.status, p.archived === true)
+  const openTasks = (s.tasks || []).filter(t => t.project_id === p.id && openTask(t))
+  const notesCount = (s.memories || []).filter(m => m.project_id === p.id && m.is_active !== false).length
+  const lastAct = p.last_github_activity ? formatLocalDateTime(p.last_github_activity, tz) : 'Sin actividad registrada'
+  const visLabel = p.visibility === 'private' ? 'Privado' : 'Público'
+  compact(esc(p.name), `<div class="zdetail">
+    <div class="project-detail-meta">
+      <span class="p-badge p-state-${st.key}"><i class="dot"></i>${esc(st.label)}</span>
+      <span>${esc(visLabel)}</span>
+      ${p.primary_language ? `<span>${esc(p.primary_language)}</span>` : ''}
+      <span>Actividad: ${esc(lastAct)}</span>
+    </div>
+    <p class="zbody">${esc(p.short_description || 'Sin descripción registrada.')}</p>
+    <div class="quick-row lower">
+      <button class="btn" data-z="project-tasks" data-project="${esc(p.id)}">${icon('square-check-big')} Tareas (${openTasks.length})</button>
+      <button class="btn" data-z="project-notes" data-project="${esc(p.id)}">${icon('sticky-note')} Notas (${notesCount})</button>
+      <button class="btn" data-z="new-task" data-project="${esc(p.id)}">${icon('plus')} Nueva tarea</button>
+      <a class="btn" href="https://github.com/ilusionist21/${encodeURIComponent(p.name)}" target="_blank" rel="noopener noreferrer">GitHub ${icon('arrow-up-right')}</a>
+    </div>
+  </div>`)
+  return true
+}
+
+const VALID_SECTIONS = new Set(['dashboard','who','agenda','todo','memory','reminders','library','ai-updates','connections','ai-center','notifications','automations','settings'])
+const VALID_AGENDA_MODES = new Set(['daily','weekly','monthly'])
+const VALID_TASK_FILTERS = new Set(['open','done','all'])
+const VALID_DETAIL_TYPES = new Set(['event','due','task','reminder','project'])
+const VALID_ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
+const VALID_ID = /^[A-Za-z0-9_-]{1,80}$/
+
+function isRealIsoDay(d) {
+  if (!VALID_ISO_DAY.test(String(d || ''))) return false
+  const parsed = Date.parse(`${d}T12:00:00Z`)
+  return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === d
+}
+
+export function applyOpenTarget(payload, ctx, { compact, announce, switchSection, setAgendaMode }) {
+  if (!payload || typeof payload !== 'object') return false
+  const { state: s } = ctx
+  if (!s.loaded_from_cloud) return false
+  const sec = VALID_SECTIONS.has(payload.section) ? payload.section : null
+  const mode = VALID_AGENDA_MODES.has(payload.agendaMode) ? payload.agendaMode : null
+  const day = isRealIsoDay(payload.day) ? payload.day : null
+  const taskFilter = VALID_TASK_FILTERS.has(payload.taskFilter) ? payload.taskFilter : null
+  const type = VALID_DETAIL_TYPES.has(payload.type) ? payload.type : null
+  const id = VALID_ID.test(String(payload.id || '')) ? String(payload.id) : null
+
+  if (mode && typeof setAgendaMode === 'function') setAgendaMode(mode)
+  if (day) focusState.day = day
+  if (taskFilter) {
+    focusState.taskFilter = taskFilter
+    focusState.taskProject = ''
+  }
+  if (sec && typeof switchSection === 'function') {
+    switchSection(sec)
+  } else if (type === 'project' && typeof switchSection === 'function') {
+    switchSection('library')
+  }
+  if (type === 'project' && id) {
+    return openProjectDetailById(id, ctx, compact, announce)
+  }
+  if (type && id) {
+    return openPersonalDetailByRef(type, id, ctx, compact, announce)
+  }
+  return Boolean(sec || mode || day || taskFilter)
+}
+
 export function openPersonalDetailByRef(type, id, ctx, compact, announce) {
   const { state: s, icon, esc } = ctx
   if (!s.loaded_from_cloud) return false
+  if (type === 'project') return openProjectDetailById(id, ctx, compact, announce)
   const tz = s.profile.timezone || 'America/Lima'
   const lookups = buildLookupBundle(s)
   const normType = type === 'task' ? 'due' : type
@@ -499,7 +576,7 @@ export function openPersonalDetailByRef(type, id, ctx, compact, announce) {
         const locked = Boolean(remRaw.send_started_at) || ['sent', 'delivered'].includes(remRaw.status)
         actions = !locked ? `<button class="btn primary" data-z="edit-reminder" data-id="${esc(remRaw.id)}">${icon('pencil')} Editar o reprogramar</button><button class="btn" data-z="cancel-reminder" data-id="${esc(remRaw.id)}">Cancelar recordatorio</button>` : ''
       } else if (agendaEntry.type === 'due' && taskRaw) {
-        actions = `<button class="btn primary" data-z="toggle" data-id="${esc(taskRaw.id)}">${icon('check')} Completar</button><button class="btn" data-z="edit-task" data-id="${esc(taskRaw.id)}">${icon('pencil')} Editar</button><button class="btn" data-z="del-task" data-id="${esc(taskRaw.id)}">Retirar</button>`
+        actions = `<button class="btn primary" data-z="toggle" data-id="${esc(taskRaw.id)}">${icon('check')} ${taskRaw.status === 'done' ? 'Reabrir' : 'Completar'}</button><button class="btn" data-z="edit-task" data-id="${esc(taskRaw.id)}">${icon('pencil')} Editar</button><button class="btn" data-z="del-task" data-id="${esc(taskRaw.id)}">Retirar</button>`
       }
       compact(esc(kind[agendaEntry.type] || 'Detalle'), `<div class="zdetail"><h3>${esc(agendaEntry.title)}</h3><p>${monthName(agendaEntry.day, { day: 'numeric', month: 'long', year: 'numeric' })} · ${esc(timeInfo)} (${esc(tz)})</p>${agendaEntry.info ? `<p class="zbody">${esc(agendaEntry.info)}</p>` : ''}<div class="quick-row lower">${actions}</div></div>`)
       return true
@@ -517,22 +594,27 @@ export function openPersonalDetailByRef(type, id, ctx, compact, announce) {
   return false
 }
 
-export function wirePersonal({context,render,compact,closeDialog,mutateCloud,announce,errorInDialog,switchSection,confirmAction}){
+export function wirePersonal({context,render,compact,closeDialog,mutateCloud,announce,errorInDialog,switchSection,setAgendaMode,confirmAction}){
  const askLogin=()=>document.querySelector('#account').click()
  const active=()=>context().state.loaded_from_cloud
  const showForm=(title,id,body)=>{compact(title,`<form class="settings-form" id="${id}">${body}<button class="btn primary" type="submit">Guardar</button></form>`)}
  const find=(list,id)=>(list||[]).find(r=>String(r.id)===String(id))
  const inFlight=new Set()
 
- window.ZafiroOpenDetail = (type, id) => {
-   if (!type || !id) return
+ window.ZafiroOpenTarget = (payload) => {
+   if (!payload || typeof payload !== 'object') return
    const ctx = context()
    if (!ctx.state.loaded_from_cloud) {
-     try { sessionStorage.setItem(OPEN_DETAIL_KEY, JSON.stringify({ type: String(type), id: String(id) })) } catch {}
+     try { sessionStorage.setItem(OPEN_DETAIL_KEY, JSON.stringify(payload)) } catch {}
      return
    }
    try { sessionStorage.removeItem(OPEN_DETAIL_KEY) } catch {}
-   openPersonalDetailByRef(String(type), String(id), ctx, compact, announce)
+   applyOpenTarget(payload, ctx, { compact, announce, switchSection, setAgendaMode })
+ }
+
+ window.ZafiroOpenDetail = (type, id) => {
+   if (!type || !id) return
+   window.ZafiroOpenTarget({ type: String(type), id: String(id) })
  }
 
  const confirmHelper=async(opts)=>{
@@ -611,6 +693,10 @@ export function wirePersonal({context,render,compact,closeDialog,mutateCloud,ann
 
   if(z==='detail'){
    openPersonalDetailByRef(target.dataset.entryType,target.dataset.entryId,ctx,compact,announce)
+   return
+  }
+  if(z==='project-detail'){
+   openProjectDetailById(target.dataset.project||id,ctx,compact,announce)
    return
   }
 
@@ -947,7 +1033,7 @@ export function cloudProjects({state:s,icon,esc}){
    <div class="cover cloud-cover"><img src="recursos/paisaje-${cover(p)}.webp" alt="" loading="lazy"><span class="private cloud-vis">${icon(p.visibility==='private'?'lock':'globe')}${p.visibility==='private'?'Privado':'Público'}</span><a class="icon cover-link" href="https://github.com/ilusionist21/${encodeURIComponent(p.name)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir ${esc(p.name)} en GitHub">${icon('arrow-up-right')}</a></div>
    <div class="cloud-body">
      <div class="cloud-meta"><span class="p-badge p-state-${st.key}"><i class="dot"></i>${esc(st.label)}</span><span class="language ${langCls}"><i class="dot"></i>${esc(langLabel)}</span></div>
-     <h2>${esc(p.name)}</h2>
+     <button type="button" class="cloud-card-open" data-z="project-detail" data-project="${esc(p.id)}"><h2>${esc(p.name)}</h2></button>
      <p class="zbody">${esc(p.short_description||'Sin descripción')}</p>
      <div class="cloud-details">
        <small><b>Hoy:</b> ${pToday.length?esc(pToday.length+' registro(s)'):'Sin registro'}</small>

@@ -1,6 +1,6 @@
 import { projectFor, pickerOptions, showImport } from './nube.js?v=1'
 import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=25'
-import { home, personalTasks, identity, remember, remindersView, aiUpdatesView, cloudProjects, focusState, wirePersonal, openPersonalDetailByRef, OPEN_DETAIL_KEY } from './personal.js?v=20'
+import { home, personalTasks, identity, remember, remindersView, aiUpdatesView, cloudProjects, focusState, wirePersonal, openPersonalDetailByRef, applyOpenTarget, OPEN_DETAIL_KEY } from './personal.js?v=21'
 import { buildLookupBundle, isPersonalEvent, isPersonalReminder, isPersonalTask } from './personal-filter.js?v=4'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
 import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
@@ -27,7 +27,7 @@ import {
   renderAgendaView,
   renderAICenterView,
   renderSettingsView,
-} from './control-views.js?v=22'
+} from './control-views.js?v=23'
 import { renderAutomationsCenter } from './automations-views.js?v=3'
 import { renderNotificationsCenter } from './notifications-views.js?v=2'
 import { wireAutomationsAndNotifications } from './automations-wire.js?v=2'
@@ -616,6 +616,7 @@ document.addEventListener('click', async event => {
     case 'theme':
       theme(!document.documentElement.classList.contains('light'))
       preference('theme', document.documentElement.classList.contains('light') ? 'light' : 'dark')
+      if (section === 'settings') render()
       break
     case 'menu': menu(); break
     case 'view': switchView(el.dataset.view); break
@@ -973,8 +974,13 @@ async function refreshCloud(showToast = false) {
     if (rawDetail) {
       sessionStorage.removeItem(OPEN_DETAIL_KEY)
       const parsed = JSON.parse(rawDetail)
-      if (parsed?.type && parsed?.id) {
-        openPersonalDetailByRef(String(parsed.type), String(parsed.id), currentContext(), compact, announce)
+      if (parsed && typeof parsed === 'object') {
+        applyOpenTarget(parsed, currentContext(), {
+          compact,
+          announce,
+          switchSection,
+          setAgendaMode: (m) => { agendaMode = m },
+        })
       }
     }
   } catch { /* ignore malformed bridge ref */ }
@@ -1069,6 +1075,14 @@ document.addEventListener('click', async event => {
       if(el.dataset.target==='memory')focusState.noteProject=''
       switchSection(el.dataset.target)
       break
+    case 'toggle-neurons': {
+      const api = window.ZafiroNeurons
+      if (!api) break
+      const nextPaused = api.setPaused(!api.isPaused())
+      render()
+      announce(nextPaused ? 'Animación neuronal pausada.' : 'Animación neuronal activada.')
+      break
+    }
     case 'agenda-mode':
       agendaMode = el.dataset.mode || 'daily'
       render()
@@ -1635,11 +1649,14 @@ document.addEventListener('drop', async event => {
   })
 })
 
+window.addEventListener('zafiro-neurons-change', () => {
+  if (section === 'settings') render()
+})
 window.addEventListener('online', () => {
   if (hasActiveOwnerSession() && currentPendingOps().length) retryPendingOps()
 })
 
-wirePersonal({context:currentContext,render,compact,closeDialog,mutateCloud,announce,errorInDialog,switchSection,refreshCloud,confirmAction})
+wirePersonal({context:currentContext,render,compact,closeDialog,mutateCloud,announce,errorInDialog,switchSection,setAgendaMode:(m)=>{agendaMode=m},refreshCloud,confirmAction})
 wireAutomationsAndNotifications({render,mutateCloud,announce,confirmAction,refreshCloud})
 function checkSession(){
  if (!orchState.loaded_from_cloud) return

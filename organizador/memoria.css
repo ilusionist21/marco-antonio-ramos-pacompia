@@ -312,6 +312,22 @@ body[data-section=dashboard] main{padding-top:0}
 .z-swal-popup.z-tone-error .z-swal-icon [class^=swal2-x-mark-line]{background-color:var(--z-tone)!important}
 .z-swal-popup.z-tone-success .z-swal-icon{border-color:var(--z-tone)!important;color:var(--z-tone)!important}
 .z-swal-popup.z-tone-success .z-swal-icon [class^=swal2-success-line]{background-color:var(--z-tone)!important}
+#app-neuronas{position:fixed;inset:0 0 0 var(--rail);width:calc(100% - var(--rail));height:100dvh;z-index:0;pointer-events:none}
+.workspace{position:relative;isolation:isolate;min-height:100dvh}
+.workspace>.top,.workspace>main{position:relative;z-index:1}
+body.collapsed #app-neuronas{left:0;width:100%}
+body.private-lock #app-neuronas{display:none!important}
+.top{background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(10px)}
+.orch-card,.sub-card,.pane{background:color-mix(in srgb,var(--card) 94%,transparent)}
+.welcome .wave{opacity:.22}
+.cloud-card-open{display:block;width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.cloud-card-open:hover h2{color:var(--accent)}
+.project-detail-meta{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:13px;color:var(--sub)}
+.appearance-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 0}
+.appearance-row+.appearance-row{border-top:1px solid var(--line)}
+.appearance-row strong{display:block;font-size:14.5px}
+.appearance-row small{color:var(--soft);font-size:12.5px}
+@media(max-width:850px){#app-neuronas{left:0;width:100%}}
 .z-swal-popup.z-tone-success .z-swal-icon .swal2-success-ring{border-color:color-mix(in srgb,var(--z-tone) 40%,transparent)!important}
 #toast[data-tone=success]{border-left:4px solid var(--swal-success)}
 #toast[data-tone=warning]{border-left:4px solid var(--swal-warning)}

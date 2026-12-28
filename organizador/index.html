@@ -11,11 +11,11 @@
   <link rel="preload" href="recursos/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="estilos.css?v=6">
   <link rel="stylesheet" href="recursos/sweetalert2.min.css?v=11.22.5">
-  <link rel="stylesheet" href="memoria.css?v=21">
+  <link rel="stylesheet" href="memoria.css?v=22">
   <link rel="stylesheet" href="acceso.css?v=10">
   <script defer src="recursos/qr-local.js"></script>
-  <script defer src="recursos/neuronas.js?v=1"></script>
-  <script src="organizador.js?v=25" type="module"></script>
+  <script defer src="recursos/neuronas.js?v=2"></script>
+  <script src="organizador.js?v=26" type="module"></script>
 </head>
 <body class="private-lock">
   <section id="gate" aria-label="Inicio de sesión">
@@ -72,6 +72,7 @@
     </a>
   </aside>
   <div class="workspace">
+    <canvas id="app-neuronas" aria-hidden="true" tabindex="-1"></canvas>
     <header class="top">
       <button class="icon" data-action="menu" id="toggle" aria-controls="sidebar" aria-label="Mostrar u ocultar menú" data-icon="panel-left"></button>
       <span class="divider"></span>
