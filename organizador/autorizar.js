@@ -13,6 +13,10 @@ const SCOPE_LABELS = {
   'calendar.write': ['Crear y mover eventos', 'Acceso ampliado — no preseleccionado'],
   'memory.read': ['Leer memoria personal', 'Acceso ampliado — no preseleccionado'],
   'memory.write': ['Guardar recuerdos en memoria', 'Acceso ampliado — no preseleccionado'],
+  'automations.read': ['Leer automatizaciones', 'Solo lectura — no preseleccionado'],
+  'automations.manage': ['Gestionar automatizaciones (crear, pausar, reactivar y papelera)', 'Gestión y cambios — no preseleccionado'],
+  'notifications.read': ['Leer notificaciones', 'Solo lectura — no preseleccionado'],
+  'notifications.write': ['Gestionar notificaciones (marcar, archivar y papelera)', 'Gestión y cambios — no preseleccionado'],
 }
 
 const RECOMMENDED = new Set(['delegations.report', 'updates.report'])
@@ -95,9 +99,12 @@ function renderScopes(requested) {
     label.append(cb, textWrap)
     box.append(label)
   }
-  note.textContent = ordered.includes('projects.read')
-    ? 'Marca «Leer proyectos públicos» para consultar las descripciones y los estados que guardaste en Zafiro. El catálogo público de GitHub ya se puede explorar sin iniciar sesión.'
-    : 'Esta aplicación solo podrá usar los permisos que marques. Puedes revocarlos en Conexiones.'
+  const hasAutoNotif = ordered.some(s => s.startsWith('automations.') || s.startsWith('notifications.'))
+  note.textContent = hasAutoNotif
+    ? 'Los permisos de lectura y gestión de automatizaciones y notificaciones van por separado y no vienen marcados por defecto. Las sesiones anteriores no se amplían automáticamente.'
+    : ordered.includes('projects.read')
+      ? 'Marca «Leer proyectos públicos» para consultar las descripciones y los estados que guardaste en Zafiro. El catálogo público de GitHub ya se puede explorar sin iniciar sesión.'
+      : 'Esta aplicación solo podrá usar los permisos que marques. Puedes revocarlos en Conexiones.'
   note.hidden = false
 }
 
