@@ -1,0 +1,168 @@
+:root {
+  --swal-danger: #EF4444;
+  --swal-success: #4ADE80;
+  --swal-info: #60A5FA;
+  --swal-warning: #FBBF24;
+}
+
+.z-swal-container.z-swal-modal-wrap {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100dvw !important;
+  height: 100dvh !important;
+  z-index: 2147483000 !important;
+  background: #03050bb8 !important;
+  backdrop-filter: blur(4px);
+  padding: 16px !important;
+  box-sizing: border-box !important;
+}
+
+.z-swal-popup {
+  font-family: 'DM Sans', system-ui, sans-serif !important;
+  background: #121215 !important;
+  color: #ffffff !important;
+  border: 1px solid #2d2d33 !important;
+  border-radius: 18px !important;
+  box-shadow: 0 22px 64px #00000080 !important;
+  text-align: center !important;
+}
+
+.z-swal-modal {
+  width: min(420px, calc(100dvw - 24px)) !important;
+  max-width: 100% !important;
+  padding: 22px 22px 24px !important;
+  box-sizing: border-box !important;
+}
+
+.z-swal-title {
+  font-family: Manrope, 'DM Sans', system-ui, sans-serif !important;
+  font-weight: 750 !important;
+  font-size: clamp(18px, 4.8vw, 21px) !important;
+  letter-spacing: -.025em !important;
+  line-height: 1.25 !important;
+  color: #ffffff !important;
+  padding: 8px 0 0 !important;
+  overflow-wrap: anywhere;
+}
+
+.z-swal-text {
+  font-size: 14px !important;
+  line-height: 1.55 !important;
+  color: #c6c6ce !important;
+  margin: 10px 0 0 !important;
+  padding: 0 !important;
+  overflow-wrap: anywhere;
+}
+
+.z-swal-actions {
+  gap: 10px !important;
+  margin: 20px 0 0 !important;
+  width: 100% !important;
+  justify-content: center !important;
+  flex-wrap: wrap-reverse;
+}
+
+.z-swal-btn {
+  min-height: 44px;
+  padding: 0 20px;
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 14px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.z-btn-primary {
+  background: #fafafa;
+  color: #101012;
+  border-color: #fafafa;
+}
+
+.z-btn-primary:hover {
+  background: #e6e6e9;
+}
+
+.z-swal-btn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.z-tone-success { --z-tone: var(--swal-success); }
+.z-tone-info { --z-tone: var(--swal-info); }
+.z-tone-warning { --z-tone: var(--swal-warning); }
+.z-tone-error { --z-tone: var(--swal-danger); }
+
+.z-swal-popup .swal2-success-circular-line-left,
+.z-swal-popup .swal2-success-circular-line-right,
+.z-swal-popup .swal2-success-fix {
+  background: transparent !important;
+}
+
+.z-swal-popup.z-tone-success .z-swal-icon {
+  border-color: var(--z-tone) !important;
+  color: var(--z-tone) !important;
+}
+
+.z-swal-popup.z-tone-success .z-swal-icon [class^=swal2-success-line] {
+  background-color: var(--z-tone) !important;
+}
+
+.z-swal-popup.z-tone-success .z-swal-icon .swal2-success-ring {
+  border-color: color-mix(in srgb, var(--z-tone) 40%, transparent) !important;
+}
+
+.z-swal-popup.z-tone-warning .z-swal-icon,
+.z-swal-popup.z-tone-info .z-swal-icon {
+  border-color: var(--z-tone) !important;
+  color: var(--z-tone) !important;
+}
+
+.z-swal-popup.z-tone-error .z-swal-icon {
+  border-color: var(--z-tone) !important;
+  color: var(--z-tone) !important;
+}
+
+.z-swal-popup.z-tone-error .z-swal-icon [class^=swal2-x-mark-line] {
+  background-color: var(--z-tone) !important;
+}
+
+#z-alert-host {
+  position: fixed;
+  inset: auto 12px 16px;
+  z-index: 2147483100;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.z-fallback-card {
+  pointer-events: auto;
+  max-width: min(400px, calc(100dvw - 24px));
+  background: #121215;
+  color: #ffffff;
+  border: 1px solid #2d2d33;
+  border-left: 4px solid #60a5fa;
+  border-radius: 12px;
+  padding: 12px 15px;
+  font: 550 14px/1.45 'DM Sans', system-ui, sans-serif;
+  box-shadow: 0 18px 42px #00000080;
+}
+
+.z-fallback-card[data-tone="success"] { border-left-color: #4ade80; }
+.z-fallback-card[data-tone="warning"] { border-left-color: #fbbf24; }
+.z-fallback-card[data-tone="error"] { border-left-color: #ef4444; }
+
+@media (max-width: 380px) {
+  .z-swal-modal { padding: 18px 16px 20px !important; }
+  .z-swal-actions .z-swal-btn { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .z-swal-popup,
+  .z-swal-icon,
+  .z-swal-icon * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

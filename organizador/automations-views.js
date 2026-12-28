@@ -3,7 +3,7 @@ import {
   DEFAULT_TIMEZONE,
   WATCH_STATUS_LABELS,
   formatLocalDateTime,
-} from './orchestrator-store.js?v=20'
+} from './orchestrator-store.js?v=22'
 
 export const autoUiState = {
   tab: 'rules', // 'rules' | 'watches' | 'history' | 'system'

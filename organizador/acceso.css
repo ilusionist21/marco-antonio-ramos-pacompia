@@ -1,6 +1,6 @@
 #gate{display:none}
 body.private-lock{margin:0;display:block;background:#0c0c0e}
-body.private-lock>:not(#gate):not(noscript){display:none!important}
+body.private-lock>:not(#gate):not(noscript):not(.z-swal-container):not(#z-alert-host){display:none!important}
 .private-lock #gate{display:grid;grid-template-columns:55% 45%;min-height:100dvh;font-family:'DM Sans',sans-serif;background:#101012;color:#fff}
 .entry-cover{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;padding:clamp(32px,4.4vw,84px) clamp(32px,5vw,96px);background:#060608;border-right:1px solid #252527}
 .entry-brand{display:flex;align-items:center;gap:12px;font:720 26px Manrope,sans-serif;letter-spacing:-1.2px}

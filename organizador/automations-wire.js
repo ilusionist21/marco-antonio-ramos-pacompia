@@ -1,6 +1,6 @@
 import { autoUiState } from './automations-views.js?v=3'
 import { notifUiState } from './notifications-views.js?v=2'
-import { apiRequest } from './orchestrator-store.js?v=20'
+import { apiRequest } from './orchestrator-store.js?v=22'
 
 export function wireAutomationsAndNotifications({ render, mutateCloud, announce, confirmAction, refreshCloud }) {
   // --- Checkboxes & filter inputs ---

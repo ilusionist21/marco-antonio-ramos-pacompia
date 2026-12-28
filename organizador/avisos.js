@@ -188,3 +188,117 @@ export async function showError({ title = 'No se pudo completar', text = 'Intén
     modalOpen = false
   }
 }
+
+function safeGreetingName(rawName) {
+  const clean = String(rawName || '').trim().split(/\s+/)[0] || ''
+  if (!clean || clean.toLowerCase() === 'demo') return 'Marco'
+  return clean.replace(/[^\p{L}\p{N}_-]/gu, '').slice(0, 24) || 'Marco'
+}
+
+export async function showWelcomeAlert(rawName = 'Marco') {
+  const who = safeGreetingName(rawName)
+  const title = `¡Bienvenido, ${who}!`
+  const text = 'Tu espacio privado está listo.'
+  const Swal = await preloadAlerts()
+  if (!Swal) {
+    fallbackToast(`${title} ${text}`, 'success', 2000)
+    return false
+  }
+  if (modalOpen) {
+    try { Swal.close() } catch { /* ignore */ }
+  }
+  modalOpen = true
+  try {
+    const noAnim = reducedMotion()
+    await Swal.fire({
+      target: document.body,
+      icon: 'success',
+      title,
+      text,
+      showConfirmButton: false,
+      showCloseButton: false,
+      timer: 1450,
+      timerProgressBar: false,
+      allowOutsideClick: true,
+      allowEscapeKey: true,
+      returnFocus: false,
+      animation: !noAnim,
+      customClass: {
+        container: 'z-swal-container z-swal-modal-wrap',
+        popup: 'z-swal-popup z-swal-modal z-swal-auth z-tone-success',
+        title: 'z-swal-title',
+        htmlContainer: 'z-swal-text',
+        icon: 'z-swal-icon',
+      },
+      didOpen: popup => {
+        popup.setAttribute('role', 'status')
+        popup.setAttribute('aria-live', 'polite')
+      },
+    })
+    return true
+  } finally {
+    modalOpen = false
+  }
+}
+
+export async function showAuthAlert({
+  tone = 'error',
+  title = 'No se pudo iniciar sesión',
+  text = 'Revisa tus datos e inténtalo de nuevo.',
+  confirmText = 'Entendido',
+  timer = 0,
+  returnFocusTo = null,
+} = {}) {
+  const safeTone = TONES.has(tone) ? tone : 'error'
+  const Swal = await preloadAlerts()
+  if (!Swal) {
+    fallbackToast(`${title}. ${text}`, safeTone, 4200)
+    if (returnFocusTo && typeof returnFocusTo.focus === 'function') {
+      try { returnFocusTo.focus() } catch { /* ignore */ }
+    }
+    return false
+  }
+  if (modalOpen) {
+    try { Swal.close() } catch { /* ignore */ }
+  }
+  modalOpen = true
+  try {
+    const noAnim = reducedMotion()
+    const autoClose = Number(timer) > 0
+    await Swal.fire({
+      target: document.body,
+      icon: ICONS[safeTone] || 'error',
+      title: String(title),
+      text: String(text),
+      showConfirmButton: !autoClose,
+      confirmButtonText: String(confirmText),
+      buttonsStyling: false,
+      timer: autoClose ? Number(timer) : undefined,
+      allowOutsideClick: true,
+      allowEscapeKey: true,
+      returnFocus: !returnFocusTo,
+      animation: !noAnim,
+      customClass: {
+        container: 'z-swal-container z-swal-modal-wrap',
+        popup: `z-swal-popup z-swal-modal z-swal-auth z-tone-${safeTone}`,
+        title: 'z-swal-title',
+        htmlContainer: 'z-swal-text',
+        actions: 'z-swal-actions',
+        confirmButton: 'btn z-swal-btn z-btn-primary',
+        icon: 'z-swal-icon',
+      },
+      didOpen: popup => {
+        popup.setAttribute('role', safeTone === 'error' ? 'alert' : 'status')
+        popup.setAttribute('aria-live', safeTone === 'error' ? 'assertive' : 'polite')
+      },
+      didClose: () => {
+        if (returnFocusTo && typeof returnFocusTo.focus === 'function') {
+          setTimeout(() => { try { returnFocusTo.focus() } catch { /* ignore */ } }, 10)
+        }
+      },
+    })
+    return true
+  } finally {
+    modalOpen = false
+  }
+}

@@ -1,5 +1,5 @@
-import { SESSION_KEY, getOwnerSession, loginOwnerSession, clearOwnerSession } from './orchestrator-store.js?v=20'
-import { confirmAction } from './avisos.js?v=2'
+import { SESSION_KEY, getOwnerSession, hasAndroidBridge, loginOwnerSession } from './orchestrator-store.js?v=22'
+import { confirmAction, showAuthAlert, showWelcomeAlert } from './avisos.js?v=3'
 
 // Public same-origin OAuth 2.1 + MCP link recommended for every new AI connection.
 export const publicMcpUrl='https://zafiro-mcp-oauth.cloudflare-oauth-proxy.workers.dev/proyectos-mcp'
@@ -20,46 +20,85 @@ export function accessGate(open){
     $('entry-pass').value='';$('entry-pass').type='password';$('reveal').textContent='Mostrar'
   }
 }
+function makeAccessError(message, alert) {
+  const err = new Error(message)
+  err.alert = alert
+  return err
+}
 async function rpc(op,args={}){
  const token=getOwnerSession()?.token
  const response=await fetch(api,{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(24000),
   headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({op,...args})})
  if(!response.ok){
-   if(response.status===429)throw Error('Demasiados intentos. Espera 10 minutos.')
-   if(response.status===401)throw Error(op==='password'?'Contraseña incorrecta.':op==='enter'?'El código caducó o ya fue utilizado.':'La sesión no es válida.')
-   throw Error('No se pudo conectar con Zafiro. Inténtalo de nuevo.')
+   if(response.status===429)throw makeAccessError('Demasiados intentos. Espera 10 minutos.',{tone:'warning',title:'Demasiados intentos',text:'Espera 10 minutos antes de volver a intentar.'})
+   if(response.status===401){
+     if(op==='password')throw makeAccessError('Contraseña incorrecta. Vuelve a intentarlo.',{tone:'error',title:'Contraseña incorrecta',text:'Revisa tu contraseña y vuelve a intentarlo.'})
+     if(op==='enter')throw makeAccessError('El código caducó o ya fue utilizado.',{tone:'error',title:'Código caducado o usado',text:'Genera un nuevo QR de acceso desde tu PC e inténtalo de nuevo.'})
+     throw makeAccessError('La sesión no es válida.',{tone:'error',title:'Sesión no válida',text:'Vuelve a iniciar sesión para continuar.'})
+   }
+   throw makeAccessError('No se pudo conectar con Zafiro. Inténtalo de nuevo.',{tone:'error',title:'Error del servicio',text:'No se pudo conectar con Zafiro en este momento. Vuelve a intentarlo en unos segundos.'})
  }
  return response.json()
 }
 export async function prepareLogin(refresh){
  const f=$('entry-form'),pass=$('entry-pass'),err=$('entry-error'),btn=$('enter')
  let busy=false
- async function login(fn){
+ async function login(fn,isManual=true){
    if(busy)return
    busy=true;btn.disabled=true;err.textContent='Verificando acceso…'
    try{
     const s=await fn()
     if(s?.token)sessionStorage.setItem(SESSION_KEY,JSON.stringify({token:s.token,expires_at:s.expires_at}))
     pass.value=''; pass.type='password';$('reveal').textContent='Mostrar'
-    if(!await refresh())throw Error('No se pudo abrir tu espacio. Vuelve a intentarlo.')
+    const opened=await refresh()
+    if(!opened){
+      if(!isManual && hasAndroidBridge()){
+        err.textContent='Sin conexión · reintentaremos cuando vuelva internet.'
+        return
+      }
+      throw makeAccessError('No se pudo abrir tu espacio. Vuelve a intentarlo.',{tone:'error',title:'No se pudo abrir tu espacio',text:'Comprueba tu conexión y vuelve a intentarlo.'})
+    }
     err.textContent=''
-   }catch(e){if(pass.type==='text'){$('reveal').textContent='Mostrar';pass.type='password'}
-    err.textContent=e.name==='TypeError'?'Revisa tu conexión e inténtalo otra vez.':e.message}
+    if(isManual){
+      void showWelcomeAlert('Marco')
+    }
+   }catch(e){
+    if(pass.type==='text'){$('reveal').textContent='Mostrar';pass.type='password'}
+    const isOffline=e?.name==='TypeError'||e?.name==='AbortError'||e?.name==='TimeoutError'
+    const msg=isOffline?'Sin conexión. Reintentaremos cuando vuelva internet.':(e?.message||'No se pudo iniciar sesión.')
+    err.textContent=msg
+    if(isManual){
+      const alertOpts=isOffline
+        ?{tone:'warning',title:'Sin conexión',text:'Reintentaremos cuando vuelva internet. Si tu celular está vinculado, no perderás tu sesión.',returnFocusTo:pass}
+        :(e?.alert?{...e.alert,returnFocusTo:pass}:{tone:'error',title:'No se pudo iniciar sesión',text:msg,returnFocusTo:pass})
+      void showAuthAlert(alertOpts)
+    }
+   }
    finally{busy=false;btn.disabled=false}
  }
- f.onsubmit=e=>{e.preventDefault();void login(()=>rpc('password',{password:pass.value}))}
+ f.onsubmit=e=>{e.preventDefault();void login(()=>rpc('password',{password:pass.value}),true)}
  $('reveal').onclick=()=>{pass.type=pass.type==='password'?'text':'password';$('reveal').textContent=pass.type==='password'?'Mostrar':'Ocultar'}
  $('owner-file').onchange=async e=>{
    const file=e.target.files?.[0];e.target.value=''
-   if(!file||file.size>2048)return
-   await login(async()=>{await loginOwnerSession((await file.text()).trim(),'web-panel')})
+   if(!file||file.size>2048){
+     if(file)void showAuthAlert({tone:'error',title:'Archivo no válido',text:'Selecciona tu archivo Mi-Zafiro.key vigente.',returnFocusTo:pass})
+     return
+   }
+   await login(async()=>{
+     try{
+       await loginOwnerSession((await file.text()).trim(),'web-panel')
+     }catch(errFile){
+       if(errFile?.name==='TypeError')throw errFile
+       throw makeAccessError(errFile?.message||'Archivo no válido.',{tone:'error',title:'Archivo no válido',text:'Selecciona tu archivo Mi-Zafiro.key vigente o usa tu contraseña.'})
+     }
+   },true)
  }
  const match=/^#entrar=([a-f0-9]{64})$/.exec(location.hash)
  if(match){
    history.replaceState(null,'',location.pathname+location.search)
-   if(!getOwnerSession())return login(()=>rpc('enter',{ticket:match[1]}))
+   if(!getOwnerSession())return login(()=>rpc('enter',{ticket:match[1]}),true)
  }
- if(getOwnerSession())return login(async()=>null)
+ if(getOwnerSession())return login(async()=>null,false)
 }
 function formatStamp(iso){
  if(!iso)return''
@@ -127,6 +166,13 @@ export function connections(){
    <p class="footinfo">Cada asistente conserva sus propios permisos. Puedes revocar una conexión sin afectar a las demás.</p>
    <p id="clientNotice" role="status"></p>
    <div id="clientList"></div>
+ </section>
+ <section class="pane mcp-pane" id="linked-devices">
+   <div class="entry-flag"><b></b> Dispositivos persistentes</div>
+   <h2>Celulares vinculados</h2>
+   <p class="footinfo">Cada teléfono vinculado conserva su propia clave segura en Android Keystore. Si pierdes un celular, revócalo aquí sin afectar a los demás.</p>
+   <p id="deviceNotice" role="status"></p>
+   <div id="deviceList"></div>
  </section>
  <section class="pane mcp-pane">
    <details class="mcp-advanced" id="mcp-advanced-options">
@@ -288,7 +334,71 @@ export function mountConnections(announce){
     const r=await rpc('create',{name,scopes,private:scopes.includes('projects.private.read')})
     if(!visible())return
     $('newToken').textContent=r.bearer;$('clientResult').hidden=false;notice.textContent='';form.reset();await list()
-  }catch(e){notice.textContent=e.message}finally{button.disabled=false}
+    void showAuthAlert({tone:'success',title:'Conexión creada',text:'Copia la clave ahora desde la pantalla. Solo se muestra una vez y no se incluye en este aviso.',timer:2400,confirmText:'Listo'})
+  }catch(e){
+    notice.textContent=e.message
+    void showAuthAlert({tone:'error',title:'No se pudo crear la conexión',text:e.message||'Revisa el nombre y los permisos e inténtalo de nuevo.'})
+  }finally{button.disabled=false}
  }
  list().catch(e=>notice.textContent=e.message)
+ async function listDevices(){
+   const box=$('deviceList'),devNotice=$('deviceNotice')
+   if(!box)return
+   try{
+     const {items}=await rpc('devices_list')
+     if(!visible())return
+     box.replaceChildren()
+     if(!items?.length){
+       const empty=document.createElement('p')
+       empty.className='noitems'
+       empty.textContent='No hay celulares vinculados todavía. Inicia sesión desde Zafiro Control v1.0.4+ para vincular el tuyo.'
+       box.append(empty)
+       return
+     }
+     for(const dev of items){
+       const row=document.createElement('div'),info=document.createElement('div'),head=document.createElement('div'),title=document.createElement('strong'),badge=document.createElement('span'),meta=document.createElement('small')
+       row.className='mcp-client'
+       head.className='mcp-client-head'
+       title.textContent=dev.label||'Android'
+       badge.className='p-badge '+(dev.active?'p-state-active':'p-state-unknown')
+       badge.innerHTML='<i class="dot"></i>'+(dev.active?'Vinculado':'Revocado')
+       head.append(title,badge)
+       const seen=formatStamp(dev.last_seen_at)||'Sin actividad'
+       const renewed=formatStamp(dev.last_renewed_at)||'Inicial'
+       meta.className='mcp-client-meta'
+       meta.textContent=`Última actividad · ${seen}   /   Renovado · ${renewed}   /   Clave #${dev.key_fingerprint_short||'—'}`
+       info.append(head,meta);row.append(info)
+       if(dev.active){
+         const btn=document.createElement('button')
+         btn.type='button';btn.className='btn';btn.textContent='Revocar'
+         btn.onclick=async()=>{
+           const ok=await confirmAction({
+             title:'¿Revocar este celular?',
+             text:`${dev.label||'El celular'} perderá el acceso y no podrá renovar su sesión. Los demás dispositivos y tu web seguirán activos.`,
+             confirmText:'Revocar celular',
+             cancelText:'Cancelar',
+             tone:'danger',
+           })
+           if(!ok||!visible())return
+           btn.disabled=true
+           try{
+             const rev=await rpc('device_revoke',{device_id:dev.id,reason:'panel_revoke'})
+             if(!rev?.revoked)throw Error('El servidor no confirmó la revocación del celular.')
+             if(devNotice)devNotice.textContent=''
+             announce('Celular revocado. Su acceso y renovaciones quedaron bloqueados.','success')
+             await listDevices()
+           }catch(e){
+             if(devNotice)devNotice.textContent=e.message
+             announce(e.message||'No se pudo revocar el celular.','error')
+           }finally{btn.disabled=false}
+         }
+         row.append(btn)
+       }
+       box.append(row)
+     }
+   }catch(e){
+     if(devNotice)devNotice.textContent='La lista de celulares estará disponible cuando se publique la migración del servidor.'
+   }
+ }
+ listDevices()
 }

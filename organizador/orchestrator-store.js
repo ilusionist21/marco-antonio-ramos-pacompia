@@ -292,12 +292,134 @@ export function savePendingOps(ops) {
   }
 }
 
+let nativeRefreshPromise = null
+let nativeRefreshResolve = null
+let nativeRefreshReject = null
+let nativeSessionListeners = new Set()
+let lastNativeSession = null
+let pendingManualWelcome = false
+
+function settleNativeRefresh(ok, value) {
+  const resolve = nativeRefreshResolve
+  const reject = nativeRefreshReject
+  nativeRefreshPromise = null
+  nativeRefreshResolve = null
+  nativeRefreshReject = null
+  if (ok && resolve) resolve(value)
+  else if (!ok && reject) reject(value)
+}
+
+export function onNativeSessionRenewed(cb) {
+  if (typeof cb === 'function') {
+    nativeSessionListeners.add(cb)
+    if (lastNativeSession) {
+      queueMicrotask(() => {
+        if (nativeSessionListeners.has(cb) && lastNativeSession) {
+          try { cb(lastNativeSession) } catch { /* ignore listener error */ }
+        }
+      })
+    }
+  }
+  return () => nativeSessionListeners.delete(cb)
+}
+
+export function consumePendingManualWelcome() {
+  if (!pendingManualWelcome) return false
+  pendingManualWelcome = false
+  return true
+}
+
+export function notifyManualLoginSignal() {
+  pendingManualWelcome = true
+}
+
+export function hasAndroidBridge() {
+  try {
+    return typeof window !== 'undefined' && typeof window.ZafiroAndroid?.onAccessExpired === 'function'
+  } catch {
+    return false
+  }
+}
+
+export function receiveNativeSession(payload) {
+  if (!payload || typeof payload.token !== 'string' || !/^zps_[0-9a-f]{64}$/i.test(payload.token)) return false
+  const next = { token: payload.token, expires_at: String(payload.expires_at || '') }
+  try {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(next))
+  } catch {
+    return false
+  }
+  lastNativeSession = next
+  settleNativeRefresh(true, next)
+  // Always notify listeners even if sessionStorage already held the same token
+  // (MainActivity writes sessionStorage immediately before invoking ZafiroReceiveSession).
+  for (const cb of nativeSessionListeners) {
+    try { cb(next) } catch { /* ignore listener error */ }
+  }
+  return true
+}
+
+export function receiveNativeAuthStatus(payload) {
+  const st = String(payload?.status || '')
+  const msg = String(payload?.message || '')
+  if (st === 'revoked') {
+    try { sessionStorage.removeItem(SESSION_KEY) } catch { /* ignore */ }
+    const err = new Error(msg || 'Tu dispositivo fue revocado. Inicia sesión nuevamente.')
+    err.code = 'SESSION_EXPIRED'
+    settleNativeRefresh(false, err)
+  } else if (st === 'offline') {
+    const err = new Error(msg || 'Sin conexión · sesión vinculada.')
+    err.isOffline = true
+    err.keepSession = true
+    settleNativeRefresh(false, err)
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.ZafiroReceiveSession = receiveNativeSession
+  window.ZafiroNativeAuthStatus = receiveNativeAuthStatus
+  window.ZafiroNotifyManualLogin = notifyManualLoginSignal
+}
+
+function requestNativeRenewal(failedToken) {
+  if (!hasAndroidBridge()) return null
+  if (nativeRefreshPromise) return nativeRefreshPromise
+  nativeRefreshPromise = new Promise((resolve, reject) => {
+    nativeRefreshResolve = resolve
+    nativeRefreshReject = reject
+    const t = setTimeout(() => {
+      const err = new Error('Sin conexión · reconectando con Zafiro.')
+      err.isOffline = true
+      err.keepSession = true
+      settleNativeRefresh(false, err)
+    }, 18000)
+    const origResolve = resolve
+    const origReject = reject
+    nativeRefreshResolve = (v) => { clearTimeout(t); origResolve(v) }
+    nativeRefreshReject = (e) => { clearTimeout(t); origReject(e) }
+    try {
+      window.ZafiroAndroid.onAccessExpired(failedToken || '')
+    } catch (e) {
+      clearTimeout(t)
+      settleNativeRefresh(false, e)
+    }
+  })
+  return nativeRefreshPromise
+}
+
 export function getOwnerSession() {
   try {
     const raw = sessionStorage.getItem(SESSION_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    if (!parsed?.token || !parsed?.expires_at || Date.parse(parsed.expires_at) <= Date.now()) {
+    if (!parsed?.token || !parsed?.expires_at) {
+      sessionStorage.removeItem(SESSION_KEY)
+      return null
+    }
+    if (Date.parse(parsed.expires_at) <= Date.now()) {
+      // Inside Android WebView, preserve expired token momentarily so native bridge can
+      // renew seamlessly instead of treating it as a manual logout!
+      if (hasAndroidBridge()) return parsed
       sessionStorage.removeItem(SESSION_KEY)
       return null
     }
@@ -307,16 +429,22 @@ export function getOwnerSession() {
   }
 }
 
-export function clearOwnerSession() {
+export function clearOwnerSession({ voluntary = false } = {}) {
   try {
     sessionStorage.removeItem(SESSION_KEY)
   } catch {
     /* ignore */
   }
-  try {
-    window.ZafiroAndroid?.onSessionCleared?.()
-  } catch {
-    /* ignore outside Android WebView */
+  if (voluntary) {
+    try {
+      if (typeof window.ZafiroAndroid?.onVoluntaryLogout === 'function') {
+        window.ZafiroAndroid.onVoluntaryLogout()
+      } else {
+        window.ZafiroAndroid?.onSessionCleared?.()
+      }
+    } catch {
+      /* ignore outside Android WebView */
+    }
   }
 }
 
@@ -342,12 +470,13 @@ export async function loginOwnerSession(secret, label = 'web-panel') {
 
 export async function logoutOwnerSession() {
   const sess = getOwnerSession()
-  clearOwnerSession()
+  clearOwnerSession({ voluntary: true })
   if (!sess?.token) return
   try {
     await fetch(ORCH_ENDPOINT + '/auth/logout', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + sess.token },
+      headers: { Authorization: 'Bearer ' + sess.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revoke_device: true }),
       credentials: 'omit',
       cache: 'no-store',
       signal: AbortSignal.timeout(8000),
@@ -390,20 +519,39 @@ export function resolveApiUrl(path, method = 'GET') {
   return ORCH_ENDPOINT + path
 }
 
-export async function apiRequest(path, { method = 'GET', body } = {}) {
-  const sess = getOwnerSession()
+export async function apiRequest(path, { method = 'GET', body, _retried = false } = {}) {
+  const m = String(method || 'GET').toUpperCase()
+  let sess = getOwnerSession()
   if (!sess?.token) {
-    const err = new Error('Inicia sesión de propietario para guardar o consultar datos en la nube.')
-    err.code = 'UNAUTHENTICATED'
-    throw err
+    if (hasAndroidBridge()) {
+      const renewed = await requestNativeRenewal('')
+      sess = renewed
+    } else {
+      const err = new Error('Inicia sesión de propietario para guardar o consultar datos en la nube.')
+      err.code = 'UNAUTHENTICATED'
+      throw err
+    }
   }
-  const headers = { Authorization: 'Bearer ' + sess.token }
+  // Proactively wait for native refresh when token already expired inside Android WebView
+  if (hasAndroidBridge() && sess?.expires_at && Date.parse(sess.expires_at) <= Date.now()) {
+    try {
+      sess = await requestNativeRenewal(sess.token)
+    } catch (e) {
+      if (e?.code === 'SESSION_EXPIRED') throw e
+      const off = new Error(e?.message || 'Sin conexión con el servidor. Tu borrador sigue intacto.')
+      off.isOffline = true
+      off.keepSession = true
+      throw off
+    }
+  }
+  const usedToken = sess.token
+  const headers = { Authorization: 'Bearer ' + usedToken }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   let res
   try {
-    const endpoint = resolveApiUrl(path, method)
+    const endpoint = resolveApiUrl(path, m)
     res = await fetch(endpoint, {
-      method,
+      method: m,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
       credentials: 'omit',
@@ -413,12 +561,49 @@ export async function apiRequest(path, { method = 'GET', body } = {}) {
   } catch (networkErr) {
     const err = new Error('Sin conexión con el servidor. La operación quedó pendiente en este navegador.')
     err.isOffline = true
+    err.keepSession = hasAndroidBridge()
     err.cause = networkErr
     throw err
   }
   const data = await res.json().catch(() => ({}))
   if (res.status === 401) {
-    clearOwnerSession()
+    // Inside Android WebView, separate expired access token from voluntary logout!
+    if (hasAndroidBridge()) {
+      const current = getOwnerSession()
+      // Late 401 from an older superseded token: ignore and retry safe reads ONCE with newer token!
+      if (current?.token && current.token !== usedToken) {
+        if (m === 'GET' && !_retried) {
+          return apiRequest(path, { method: m, body, _retried: true })
+        }
+        const err = new Error('Tu sesión se renovó mientras guardabas. Verifica y vuelve a intentar si falta tu cambio.')
+        err.code = 'SESSION_RENEWED_RETRY_ACTION'
+        err.keepSession = true
+        err.preserveDraft = true
+        throw err
+      }
+      try {
+        await requestNativeRenewal(usedToken)
+      } catch (e) {
+        if (e?.code === 'SESSION_EXPIRED') {
+          clearOwnerSession({ voluntary: false })
+          throw e
+        }
+        const off = new Error(e?.message || 'Sin conexión · sesión vinculada. Tu borrador sigue intacto.')
+        off.isOffline = true
+        off.keepSession = true
+        throw off
+      }
+      if (m === 'GET' && !_retried) {
+        return apiRequest(path, { method: m, body, _retried: true })
+      }
+      // Never blindly repeat uncertain non-idempotent mutations!
+      const err = new Error('Sesión renovada. Tu borrador sigue aquí; pulsa guardar nuevamente para confirmar.')
+      err.code = 'SESSION_RENEWED_RETRY_ACTION'
+      err.keepSession = true
+      err.preserveDraft = true
+      throw err
+    }
+    clearOwnerSession({ voluntary: false })
     const err = new Error('Tu sesión de propietario expiró. Inicia sesión nuevamente.')
     err.code = 'SESSION_EXPIRED'
     throw err

@@ -20,7 +20,7 @@ import {
   formatLocalTime,
   getOwnerSession,
   localDateString,
-} from './orchestrator-store.js?v=20'
+} from './orchestrator-store.js?v=22'
 
 function renderAuthBanner(state, esc, icon) {
   const sess = getOwnerSession()

@@ -1,3 +1,5 @@
+import { preloadOAuthAlerts, showOAuthAlert, summarizeApprovedScopes } from './z-oauth-alerts.js?v=2'
+
 const OAUTH_BASE = 'https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/zafiro-oauth'
 const ACCESO_URL = 'https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/zafiro-acceso'
 const SESSION_KEY = 'marco:organizador:proyectos:v1:owner-session:v1'
@@ -64,7 +66,10 @@ async function authenticateOwnerIfNeeded() {
     signal: AbortSignal.timeout(20000),
   })
   if (!resp.ok) {
-    throw new Error(resp.status === 429 ? 'Demasiados intentos. Espera 10 minutos.' : 'Contraseña incorrecta.')
+    const err = new Error(resp.status === 429 ? 'Demasiados intentos. Espera 10 minutos.' : 'Contraseña incorrecta. Vuelve a intentarlo.')
+    err.tone = resp.status === 429 ? 'warning' : 'error'
+    err.focusPass = true
+    throw err
   }
   const sess = await resp.json()
   if (!sess?.token) throw new Error('No se pudo iniciar sesión.')
@@ -155,7 +160,18 @@ async function init() {
     $('toggle-pass').textContent = el.type === 'password' ? 'Mostrar' : 'Ocultar'
   }
 
+  void preloadOAuthAlerts()
+  let deciding = false
+  let redirected = false
+  const redirectOnce = (targetUrl) => {
+    if (redirected) return
+    redirected = true
+    location.assign(targetUrl)
+  }
+
   const submitDecision = async (approve) => {
+    if (deciding || redirected) return
+    deciding = true
     const approveBtn = $('approve-btn')
     const denyBtn = $('deny-btn')
     approveBtn.disabled = true
@@ -171,13 +187,21 @@ async function init() {
         dest.searchParams.set('error_description', 'Autorización rechazada por el propietario.')
         if (params.state) dest.searchParams.set('state', params.state)
         dest.searchParams.set('iss', 'https://hmnqwxtzadmendahyvyf.supabase.co/functions/v1/zafiro-oauth')
-        location.assign(dest.toString())
+        await showOAuthAlert({
+          tone: 'info',
+          title: 'Autorización cancelada',
+          text: 'No se concedió ningún permiso. Volviendo a la aplicación…',
+          timer: 1200,
+        })
+        redirectOnce(dest.toString())
         return
       }
       const token = await authenticateOwnerIfNeeded()
       const approved_scopes = [...document.querySelectorAll('#scopes-box input[name="scope"]:checked')].map(i => i.value)
       if (approved_scopes.length === 0) {
-        throw new Error('Selecciona al menos un permiso para autorizar la conexión.')
+        const err = new Error('Selecciona al menos un permiso para autorizar la conexión.')
+        err.tone = 'warning'
+        throw err
       }
       const resp = await fetch(`${OAUTH_BASE}/consent`, {
         method: 'POST',
@@ -198,11 +222,28 @@ async function init() {
       if (!resp.ok || !data.ok || !data.redirect_url) {
         throw new Error(data.error_description || 'No se pudo completar la autorización.')
       }
-      location.assign(data.redirect_url)
+      const appName = String(info.client_name || 'la aplicación').slice(0, 60)
+      await showOAuthAlert({
+        tone: 'success',
+        title: `Permisos concedidos a ${appName}`,
+        text: `${summarizeApprovedScopes(approved_scopes, SCOPE_LABELS)}. Volviendo automáticamente…`,
+        timer: 1450,
+      })
+      redirectOnce(data.redirect_url)
     } catch (e) {
-      errBox.textContent = e.message || 'Error al autorizar.'
+      const isOffline = e?.name === 'TypeError' || e?.name === 'AbortError' || e?.name === 'TimeoutError'
+      const msg = isOffline ? 'Sin conexión con Zafiro. Revisa tu red e inténtalo de nuevo.' : (e?.message || 'Error al autorizar.')
+      errBox.textContent = msg
+      await showOAuthAlert({
+        tone: isOffline ? 'warning' : (e?.tone || 'error'),
+        title: isOffline ? 'Sin conexión' : (e?.tone === 'warning' ? 'Revisa tu selección' : 'No se pudo autorizar'),
+        text: msg,
+        returnFocusTo: e?.focusPass ? $('owner-pass') : null,
+      })
       approveBtn.disabled = false
       denyBtn.disabled = false
+    } finally {
+      if (!redirected) deciding = false
     }
   }
 

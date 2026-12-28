@@ -267,6 +267,12 @@ body[data-section=dashboard] main{padding-top:0}
 }
 .light .z-swal-popup{box-shadow:0 18px 48px #15151724!important}
 .z-swal-modal{width:min(440px,calc(100dvw - 32px))!important;padding:22px 24px 24px!important}
+.z-swal-auth{text-align:center!important;background:#121215!important;border-color:#2d2d33!important;color:#fff!important}
+.z-swal-auth .z-swal-title{color:#fff!important;text-align:center!important}
+.z-swal-auth .z-swal-text{color:#c6c6ce!important;text-align:center!important}
+.z-swal-auth .z-swal-actions{justify-content:center!important}
+.z-swal-auth .z-btn-primary{background:#fafafa!important;color:#101012!important;border-color:#fafafa!important}
+@media(prefers-reduced-motion:reduce){.z-swal-popup,.z-swal-icon,.z-swal-icon *{animation:none!important;transition:none!important}}
 .z-swal-title{
  font-family:var(--heading)!important;font-weight:750!important;font-size:20px!important;
  letter-spacing:-.025em!important;line-height:1.25!important;color:var(--text)!important;padding:8px 0 0!important

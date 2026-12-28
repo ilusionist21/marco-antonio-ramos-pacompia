@@ -1,9 +1,9 @@
 import { projectFor, pickerOptions, showImport } from './nube.js?v=1'
-import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=25'
+import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=27'
 import { home, personalTasks, identity, remember, remindersView, aiUpdatesView, cloudProjects, focusState, wirePersonal, openPersonalDetailByRef, applyOpenTarget, OPEN_DETAIL_KEY } from './personal.js?v=21'
 import { buildLookupBundle, isPersonalEvent, isPersonalReminder, isPersonalTask } from './personal-filter.js?v=4'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
-import { confirmAction, notify, showError, isAlertOpen, preloadAlerts } from './avisos.js?v=2'
+import { confirmAction, notify, showError, showWelcomeAlert, isAlertOpen, preloadAlerts } from './avisos.js?v=3'
 
 import { chatgptUrl, linkStatus, pair, disconnect, scheduleCatalog } from './conexion.js?v=2'
 import {
@@ -11,6 +11,7 @@ import {
   apiRequest,
   applyCloudOverview,
   computeProjectProgress,
+  consumePendingManualWelcome,
   fetchCloudOverview,
   formatLocalTime,
   getEventBounds,
@@ -21,8 +22,9 @@ import {
   localInputToIso,
   loginOwnerSession,
   logoutOwnerSession,
+  onNativeSessionRenewed,
   savePendingOps,
-} from './orchestrator-store.js?v=20'
+} from './orchestrator-store.js?v=22'
 import {
   renderAgendaView,
   renderAICenterView,
@@ -954,38 +956,50 @@ function queuePendingOp(path, method, body, summary, errorMsg) {
   return persisted
 }
 
+let refreshInFlight = null
 async function refreshCloud(showToast = false) {
-  const res = await fetchCloudOverview()
-  if (!res.ok) {
-    if (res.reason === 'SESSION_EXPIRED') {
-      orchState = loadOrchestratorState()
-      render()
-      announce(res.error || 'Tu sesión expiró.')
-    } else if (showToast && res.error) {
-      announce(res.error)
-    }
-    return false
-  }
-  if (!hasActiveOwnerSession()) return false
-  orchState = applyCloudOverview(res.data, currentPendingOps())
-  render()
-  try {
-    const rawDetail = sessionStorage.getItem(OPEN_DETAIL_KEY)
-    if (rawDetail) {
-      sessionStorage.removeItem(OPEN_DETAIL_KEY)
-      const parsed = JSON.parse(rawDetail)
-      if (parsed && typeof parsed === 'object') {
-        applyOpenTarget(parsed, currentContext(), {
-          compact,
-          announce,
-          switchSection,
-          setAgendaMode: (m) => { agendaMode = m },
-        })
+  if (refreshInFlight) return refreshInFlight
+  refreshInFlight = (async () => {
+    const res = await fetchCloudOverview()
+    if (!res.ok) {
+      if (res.reason === 'SESSION_EXPIRED') {
+        orchState = loadOrchestratorState()
+        render()
+        announce(res.error || 'Tu sesión expiró.')
+      } else if (res.reason === 'SESSION_RENEWED_RETRY_ACTION') {
+        if (showToast && res.error) announce(res.error, 'warning')
+      } else if (showToast && res.error) {
+        announce(res.error)
       }
+      return false
     }
-  } catch { /* ignore malformed bridge ref */ }
-  if (showToast) announce('Estado actualizado desde Supabase.')
-  return true
+    if (!hasActiveOwnerSession()) return false
+    orchState = applyCloudOverview(res.data, currentPendingOps())
+    render()
+    if (consumePendingManualWelcome()) {
+      void showWelcomeAlert(orchState.profile?.full_name || 'Marco')
+    }
+    try {
+      const rawDetail = sessionStorage.getItem(OPEN_DETAIL_KEY)
+      if (rawDetail) {
+        sessionStorage.removeItem(OPEN_DETAIL_KEY)
+        const parsed = JSON.parse(rawDetail)
+        if (parsed && typeof parsed === 'object') {
+          applyOpenTarget(parsed, currentContext(), {
+            compact,
+            announce,
+            switchSection,
+            setAgendaMode: (m) => { agendaMode = m },
+          })
+        }
+      }
+    } catch { /* ignore malformed bridge ref */ }
+    if (showToast) announce('Estado actualizado desde Supabase.')
+    return true
+  })().finally(() => {
+    refreshInFlight = null
+  })
+  return refreshInFlight
 }
 
 async function mutateCloud(path, { method = 'POST', body, summary, successMsg }) {
@@ -1004,7 +1018,15 @@ async function mutateCloud(path, { method = 'POST', body, summary, successMsg })
         announce('Sin conexión y sin espacio local: el cambio NO quedó guardado. Reintenta o descarga pendientes antes de salir.', 'error')
       }
       return { ok: false, error: err.message, offline: true, persisted }
+    } else if (err.code === 'SESSION_RENEWED_RETRY_ACTION') {
+      // Keep dialog, draft text, section, and session intact!
+      announce(err.message, 'warning')
+      return { ok: false, error: err.message, preserveDraft: true }
     } else if (err.code === 'SESSION_EXPIRED' || err.code === 'UNAUTHENTICATED') {
+      if (err.keepSession) {
+        announce(err.message || 'Sin conexión · tu borrador sigue intacto.', 'warning')
+        return { ok: false, error: err.message, preserveDraft: true }
+      }
       orchState = loadOrchestratorState()
       render()
       announce(err.message, 'warning')
@@ -1653,13 +1675,21 @@ window.addEventListener('zafiro-neurons-change', () => {
   if (section === 'settings') render()
 })
 window.addEventListener('online', () => {
-  if (hasActiveOwnerSession() && currentPendingOps().length) retryPendingOps()
+  if (!hasActiveOwnerSession()) return
+  if (currentPendingOps().length) {
+    void retryPendingOps()
+  } else if (!orchState.loaded_from_cloud) {
+    void refreshCloud(false)
+  }
 })
 
 wirePersonal({context:currentContext,render,compact,closeDialog,mutateCloud,announce,errorInDialog,switchSection,setAgendaMode:(m)=>{agendaMode=m},refreshCloud,confirmAction})
 wireAutomationsAndNotifications({render,mutateCloud,announce,confirmAction,refreshCloud})
 function checkSession(){
- if (!orchState.loaded_from_cloud) return
+ if (!orchState.loaded_from_cloud) {
+   if (!document.hidden && hasActiveOwnerSession()) void refreshCloud(false)
+   return
+ }
  if (!hasActiveOwnerSession()){
    if(dialog.open) closeDialog()
    orchState=loadOrchestratorState()
@@ -1671,3 +1701,8 @@ function checkSession(){
 }
 document.addEventListener('visibilitychange',checkSession)
 setInterval(()=>{if(orchState.loaded_from_cloud&&!hasActiveOwnerSession())checkSession()},15000)
+onNativeSessionRenewed(()=>{
+  if(!orchState.loaded_from_cloud&&hasActiveOwnerSession()){
+    void refreshCloud(false)
+  }
+})

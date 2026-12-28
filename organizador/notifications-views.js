@@ -4,7 +4,7 @@ import {
   formatLocalDateTime,
   localDateString,
   mapNotificationCategory,
-} from './orchestrator-store.js?v=20'
+} from './orchestrator-store.js?v=22'
 
 export const notifUiState = {
   view: 'inbox', // 'inbox' | 'archived' | 'trash'
