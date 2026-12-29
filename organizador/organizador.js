@@ -370,8 +370,12 @@ function switchSection(key) {
 
 
 function showDialog(html, type = 'compact') {
+  // Keep SweetAlert's live container attached across detail/editor rerenders.
+  // Removing it before SweetAlert closes leaves its toast styles on the body.
+  const alert = dialog.querySelector(':scope > .z-swal-container')
   dialog.className = type
   dialog.innerHTML = html
+  if (alert) dialog.append(alert)
   if (!dialog.open) {
     $('#toast').hidden = true
     dialog.showModal()
@@ -379,6 +383,9 @@ function showDialog(html, type = 'compact') {
   }
 }
 function closeDialog() {
+  // A success toast may still be counting down when its form closes.
+  const toast = dialog.querySelector(':scope > .z-swal-toast-wrap')
+  if (toast) document.body.append(toast)
   dialog.close()
   selected = restore = null
   dialog.replaceChildren()

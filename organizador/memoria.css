@@ -252,8 +252,11 @@ body[data-section=dashboard] main{padding-top:0}
 .cloud-body .lower{margin-top:auto;padding-top:6px;align-self:flex-start}
 /* ===== SWEETALERT2 (Zafiro theme, CSP-safe external CSS) ===== */
 .z-swal-container.z-swal-modal-wrap{
- position:fixed!important;inset:0!important;width:100dvw!important;height:100dvh!important;
- z-index:2147483000!important;background:#03050ba8!important;backdrop-filter:blur(4px);padding:16px
+ /* Toast positioning must never shift a confirmation or pass taps through it. */
+ position:fixed!important;inset:0!important;width:100%!important;max-width:none!important;height:100dvh!important;
+ transform:none!important;pointer-events:auto!important;overscroll-behavior:contain;
+ z-index:2147483000!important;background:#03050ba8!important;backdrop-filter:blur(4px);padding:16px;
+ padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))!important
 }
 .z-swal-container.z-swal-toast-wrap{
  position:fixed!important;z-index:2147483100!important;padding:16px;pointer-events:none;
@@ -266,7 +269,7 @@ body[data-section=dashboard] main{padding-top:0}
  box-shadow:0 22px 64px #00000066!important
 }
 .light .z-swal-popup{box-shadow:0 18px 48px #15151724!important}
-.z-swal-modal{width:min(440px,calc(100dvw - 32px))!important;padding:22px 24px 24px!important}
+.z-swal-modal{width:min(440px,calc(100dvw - 32px))!important;max-width:100%!important;min-width:0;overflow-wrap:anywhere;padding:22px 24px 24px!important}
 .z-swal-auth{text-align:center!important;background:#121215!important;border-color:#2d2d33!important;color:#fff!important}
 .z-swal-auth .z-swal-title{color:#fff!important;text-align:center!important}
 .z-swal-auth .z-swal-text{color:#c6c6ce!important;text-align:center!important}
@@ -343,8 +346,13 @@ body.private-lock #app-neuronas{display:none!important}
  .z-swal-container.z-swal-toast-wrap{width:100dvw!important;max-width:100dvw!important;padding:10px 10px max(12px,env(safe-area-inset-bottom))!important}
  .z-swal-toast{width:100%!important;max-width:calc(100dvw - 20px)!important}
  .z-swal-modal{padding:18px 18px 20px!important}
- .z-swal-actions .z-swal-btn{flex:1 1 120px}
+ .z-swal-actions .z-swal-btn{flex:1 1 120px;min-height:46px;white-space:normal;overflow-wrap:anywhere;padding:9px 12px}
  .cloud-cover{aspect-ratio:3.1}
+}
+@media(max-height:420px){
+ .z-swal-modal{padding:12px 18px 16px!important}
+ .z-swal-modal .z-swal-icon{font-size:9px!important;margin:4px auto 6px!important}
+ .z-swal-modal .z-swal-actions{margin-top:14px!important}
 }
 body[data-section=agenda] .datez{min-height:64px;align-items:stretch;padding:3px;border-top:1px solid var(--line);border-radius:0}
 body[data-section=agenda] .datez b{margin:auto}
