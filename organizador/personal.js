@@ -5,6 +5,7 @@ import {
   buildLookupBundle,
   buildPersonalAgendaEntries,
   entriesOnDay,
+  extractTaskDateOnly,
   filterAgendaEntries,
   findAgendaEntry,
   hasProjectRelation,
@@ -12,7 +13,7 @@ import {
   isPersonalReminder,
   isPersonalTask,
   isProfileMemory,
-} from './personal-filter.js?v=4'
+} from './personal-filter.js?v=5'
 import {cover,projectStatus} from './datos.js?v=8'
 
 const cloudLangClass={Python:'python',HTML:'html',JavaScript:'javascript',CSS:'css',TypeScript:'typescript'}
@@ -99,7 +100,7 @@ function picker(context){
  </section>
  <section class="pane dayz"><header><div><span class="daylabel">${current===today?'Hoy':monthName(current,{weekday:'long'})}</span><h2>${monthName(current,{day:'numeric',month:'long'})}</h2></div><button class="icon" data-z="add-here" title="Añadir a este día" aria-label="Añadir a este día">${icon('plus')}</button></header>
  <div class="daylist">${chosen.length?chosen.map(e=>{
-   const timeTxt=e.allDay?'Todo el día':e.day<current?'En curso':formatLocalTime(e.when,tz)
+   const timeTxt=e.dateOnly?'Sin hora':e.allDay?'Todo el día':e.day<current?'En curso':formatLocalTime(e.when,tz)
    const editAct=e.type==='event'?'edit-event':e.type==='reminder'?'edit-reminder':'edit-task'
    return `<div class="agenda-item-row"><button class="activity" data-z="detail" data-entry-type="${esc(e.type)}" data-entry-id="${esc(e.id)}"><span class="glyph ${e.type}">${icon(glyphs[e.type])}</span><span><small><span class="agenda-time">${esc(timeTxt)}</span> · ${esc(kind[e.type])}</small><strong>${esc(e.title)}</strong></span>${icon('chevron-right')}</button>${s.loaded_from_cloud?`<button type="button" class="icon agenda-row-edit" data-z="${editAct}" data-id="${esc(e.id)}" aria-label="Editar ${esc(e.title)}" title="Editar">${icon('pencil')}</button>`:''}</div>`
  }).join(''):`<div class="emptyz">${icon('calendar')}<strong>${emptyTitle}</strong><button data-z="add-here">Añadir cita o tarea ${icon('plus')}</button></div>`}</div>
@@ -112,9 +113,10 @@ function taskList({state:s,icon,esc},arr,showProject=false){
  const tz=s.profile.timezone||'America/Lima'
  const today=localDateString(new Date(),tz)
  return arr.map(t=>{
-  const d=t.due_at?localDateString(t.due_at,tz):''
+  const d=t.due_at?localDateString(t.due_at,tz):(extractTaskDateOnly(t)||'')
+  const isDateOnly=!t.due_at&&Boolean(d)
   const project=showProject?s.catalog?.find(p=>p.id===t.project_id)?.name:''
-  return `<div class="ztask ${t.status==='done'?'finished':''}"><button data-z="toggle" data-id="${esc(t.id)}" role="checkbox" aria-checked="${t.status==='done'}" aria-label="${t.status==='done'?'Reabrir':'Completar'} ${esc(t.title)}">${t.status==='done'?icon('check'):''}</button><button class="ztask-main" data-z="edit-task" data-id="${esc(t.id)}"><strong>${esc(t.title)}</strong>${project?`<small>${esc(project)}</small>`:t.description?`<small>${esc(t.description)}</small>`:''}</button><span class="${d&&d<today&&openTask(t)?'late':''}">${d?d===today?'Hoy':monthName(d,{day:'numeric',month:'short'}):'Sin fecha'}</span><div class="ztask-actions"><button type="button" class="icon" data-z="edit-task" data-id="${esc(t.id)}" aria-label="Editar ${esc(t.title)}" title="Editar">${icon('pencil')}</button><button type="button" class="icon" data-z="del-task" data-id="${esc(t.id)}" aria-label="Retirar ${esc(t.title)}" title="Retirar tarea">${icon('trash-2')}</button></div></div>`
+  return `<div class="ztask ${t.status==='done'?'finished':''}"><button data-z="toggle" data-id="${esc(t.id)}" role="checkbox" aria-checked="${t.status==='done'}" aria-label="${t.status==='done'?'Reabrir':'Completar'} ${esc(t.title)}">${t.status==='done'?icon('check'):''}</button><button class="ztask-main" data-z="edit-task" data-id="${esc(t.id)}"><strong>${esc(t.title)}</strong>${project?`<small>${esc(project)}</small>`:t.description?`<small>${esc(t.description)}</small>`:''}</button><span class="${d&&d<today&&openTask(t)?'late':''}">${d?(d===today?'Hoy':monthName(d,{day:'numeric',month:'short'}))+(isDateOnly?' · sin hora':''):'Sin fecha'}</span><div class="ztask-actions"><button type="button" class="icon" data-z="edit-task" data-id="${esc(t.id)}" aria-label="Editar ${esc(t.title)}" title="Editar">${icon('pencil')}</button><button type="button" class="icon" data-z="del-task" data-id="${esc(t.id)}" aria-label="Retirar ${esc(t.title)}" title="Retirar tarea">${icon('trash-2')}</button></div></div>`
  }).join('') || '<p class="noitems">No hay tareas en esta vista.</p>'
 }
 
@@ -568,7 +570,7 @@ export function openPersonalDetailByRef(type, id, ctx, compact, announce) {
       const evRaw = agendaEntry.type === 'event' ? (s.calendar_events || []).find(r => String(r.id) === String(agendaEntry.id)) : null
       const remRaw = agendaEntry.type === 'reminder' ? (s.reminders || []).find(r => String(r.id) === String(agendaEntry.id)) : null
       const taskRaw = agendaEntry.type === 'due' ? (s.tasks || []).find(r => String(r.id) === String(agendaEntry.id)) : null
-      const timeInfo = agendaEntry.allDay ? 'Todo el día' : `${formatLocalTime(agendaEntry.when, tz)}${evRaw ? ' – ' + formatLocalTime(evRaw.end_at, tz) : ''}`
+      const timeInfo = agendaEntry.dateOnly ? 'Sin hora' : agendaEntry.allDay ? 'Todo el día' : `${formatLocalTime(agendaEntry.when, tz)}${evRaw ? ' – ' + formatLocalTime(evRaw.end_at, tz) : ''}`
       let actions = ''
       if (agendaEntry.type === 'event' && evRaw) {
         actions = `<button class="btn primary" data-z="edit-event" data-id="${esc(evRaw.id)}">${icon('pencil')} Editar o reprogramar</button><button class="btn" data-z="cancel-event" data-id="${esc(evRaw.id)}">Cancelar cita</button>`
@@ -584,7 +586,8 @@ export function openPersonalDetailByRef(type, id, ctx, compact, announce) {
     if (normType === 'due') {
       const taskRaw = (s.tasks || []).find(t => String(t.id) === String(id) && isPersonalTask(t, lookups))
       if (taskRaw) {
-        const dueTxt = taskRaw.due_at ? formatLocalDateTime(taskRaw.due_at, tz) : 'Sin fecha'
+        const dOnly = !taskRaw.due_at ? extractTaskDateOnly(taskRaw) : null
+        const dueTxt = taskRaw.due_at ? formatLocalDateTime(taskRaw.due_at, tz) : dOnly ? `${monthName(dOnly, { day: 'numeric', month: 'long', year: 'numeric' })} · sin hora` : 'Sin fecha'
         compact('Tarea', `<div class="zdetail"><h3>${esc(taskRaw.title)}</h3><p>${esc(dueTxt)}</p>${taskRaw.description ? `<p class="zbody">${esc(taskRaw.description)}</p>` : ''}<div class="quick-row lower"><button class="btn primary" data-z="toggle" data-id="${esc(taskRaw.id)}">${icon('check')} ${taskRaw.status === 'done' ? 'Reabrir' : 'Completar'}</button><button class="btn" data-z="edit-task" data-id="${esc(taskRaw.id)}">${icon('pencil')} Editar</button><button class="btn" data-z="del-task" data-id="${esc(taskRaw.id)}">Retirar</button></div></div>`)
         return true
       }

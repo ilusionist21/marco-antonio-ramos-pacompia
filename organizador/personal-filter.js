@@ -176,10 +176,26 @@ export function isPersonalTask(task, lookups = null) {
   return !hasProjectRelation(task, lookups)
 }
 
+export function extractTaskDateOnly(task) {
+  if (!task || typeof task !== 'object') return null
+  if (typeof task.due_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(task.due_date)) {
+    return task.due_date
+  }
+  if (Array.isArray(task.tags)) {
+    for (const tag of task.tags) {
+      if (typeof tag === 'string') {
+        const m = /^date_only:(\d{4}-\d{2}-\d{2})$/.exec(tag)
+        if (m) return m[1]
+      }
+    }
+  }
+  return null
+}
+
 export function isPersonalAgendaTask(task, lookups = null) {
   if (!isPersonalTask(task, lookups)) return false
   if (task.status === 'done') return false
-  return isValidStamp(task.due_at)
+  return isValidStamp(task.due_at) || extractTaskDateOnly(task) !== null
 }
 
 export function isPersonalMemory(mem, lookups = null) {
@@ -252,6 +268,25 @@ export function buildPersonalAgendaEntries(state, timeZone = 'America/Lima') {
 
   for (const task of state.tasks || []) {
     if (!isPersonalAgendaTask(task, lookups)) continue
+    const dateOnly = !isValidStamp(task.due_at) ? extractTaskDateOnly(task) : null
+    if (dateOnly) {
+      out.push({
+        type: 'due',
+        id: task.id,
+        title: task.title,
+        info: task.description || '',
+        when: null,
+        endWhen: null,
+        allDay: true,
+        dateOnly: true,
+        status: task.status || 'todo',
+        privacy: effectivePrivacyLevel(task, lookups),
+        day: dateOnly,
+        end: dateOnly,
+        source: 'Personal',
+      })
+      continue
+    }
     const day = localDateString(new Date(Date.parse(task.due_at)), tz)
     out.push({
       type: 'due',
@@ -261,6 +296,7 @@ export function buildPersonalAgendaEntries(state, timeZone = 'America/Lima') {
       when: task.due_at,
       endWhen: null,
       allDay: false,
+      dateOnly: false,
       status: task.status || 'todo',
       privacy: effectivePrivacyLevel(task, lookups),
       day,
@@ -270,8 +306,10 @@ export function buildPersonalAgendaEntries(state, timeZone = 'America/Lima') {
   }
 
   return out.sort((a, b) => {
-    const da = Date.parse(a.when)
-    const db = Date.parse(b.when)
+    if (a.day !== b.day) return a.day < b.day ? -1 : 1
+    if (Boolean(a.allDay) !== Boolean(b.allDay)) return a.allDay ? -1 : 1
+    const da = a.when ? Date.parse(a.when) : 0
+    const db = b.when ? Date.parse(b.when) : 0
     if (da !== db) return da - db
     return String(a.id || '').localeCompare(String(b.id || ''))
   })

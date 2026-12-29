@@ -1,7 +1,7 @@
 import { projectFor, pickerOptions, showImport } from './nube.js?v=1'
 import { accessGate, connections, mountConnections, prepareLogin } from './acceso.js?v=27'
-import { home, personalTasks, identity, remember, remindersView, aiUpdatesView, cloudProjects, focusState, wirePersonal, openPersonalDetailByRef, applyOpenTarget, OPEN_DETAIL_KEY } from './personal.js?v=21'
-import { buildLookupBundle, isPersonalEvent, isPersonalReminder, isPersonalTask } from './personal-filter.js?v=4'
+import { home, personalTasks, identity, remember, remindersView, aiUpdatesView, cloudProjects, focusState, wirePersonal, openPersonalDetailByRef, applyOpenTarget, OPEN_DETAIL_KEY } from './personal.js?v=22'
+import { buildLookupBundle, isPersonalEvent, isPersonalReminder, isPersonalTask } from './personal-filter.js?v=5'
 import { owner, states, projectStatus, storageKey, pending, cover, repoName, listPublic, readBackup, mergeRepos, serialize } from './datos.js?v=8'
 import { confirmAction, notify, showError, showWelcomeAlert, isAlertOpen, preloadAlerts } from './avisos.js?v=3'
 
@@ -29,7 +29,7 @@ import {
   renderAgendaView,
   renderAICenterView,
   renderSettingsView,
-} from './control-views.js?v=23'
+} from './control-views.js?v=24'
 import { renderAutomationsCenter } from './automations-views.js?v=3'
 import { renderNotificationsCenter } from './notifications-views.js?v=2'
 import { wireAutomationsAndNotifications } from './automations-wire.js?v=2'

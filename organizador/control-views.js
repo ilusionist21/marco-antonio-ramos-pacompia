@@ -1,4 +1,4 @@
-import {calendar, focusState} from './personal.js?v=21'
+import {calendar, focusState} from './personal.js?v=22'
 import {
   ALL_DAY_HOURS,
   buildLookupBundle,
@@ -8,7 +8,7 @@ import {
   getWeekDays,
   isPersonalEvent,
   isPersonalReminder,
-} from './personal-filter.js?v=4'
+} from './personal-filter.js?v=5'
 import {
   DEFAULT_TIMEZONE,
   INTEGRATION_STATUS_LABELS,
@@ -57,11 +57,13 @@ function billingLabel(state) {
 function renderAgendaChip(entry, tz, esc, icon) {
   const isEvent = entry.type === 'event'
   const isReminder = entry.type === 'reminder'
-  const timeLabel = entry.allDay
-    ? 'Todo el día'
-    : isEvent && entry.endWhen
-      ? `${formatLocalTime(entry.when, tz)}–${formatLocalTime(entry.endWhen, tz)}`
-      : formatLocalTime(entry.when, tz)
+  const timeLabel = entry.dateOnly
+    ? 'Sin hora'
+    : entry.allDay
+      ? 'Todo el día'
+      : isEvent && entry.endWhen
+        ? `${formatLocalTime(entry.when, tz)}–${formatLocalTime(entry.endWhen, tz)}`
+        : formatLocalTime(entry.when, tz)
   const typeLabel = isEvent ? 'Cita' : isReminder ? 'Recordatorio' : 'Vencimiento'
   const editAct = isEvent ? 'edit-event' : isReminder ? 'edit-reminder' : 'edit-task'
   const cancelAct = isEvent ? 'cancel-event' : isReminder ? 'cancel-reminder' : 'del-task'
